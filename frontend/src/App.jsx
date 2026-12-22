@@ -1,0 +1,92 @@
+import { Suspense, lazy, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import Navbar from './components/Navbar'
+import Footer from './components/Footer'
+import CartDrawer from './components/CartDrawer'
+import AiAssistantDrawer from './components/AiAssistantDrawer'
+import Toasts from './components/Toasts'
+import { RequireAdmin, RequireAuth } from './components/RouteGuards'
+import HomePage from './pages/HomePage'
+import ProductsPage from './pages/ProductsPage'
+import ProductDetailPage from './pages/ProductDetailPage'
+import CartPage from './pages/CartPage'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
+import AccountPage from './pages/AccountPage'
+import WishlistPage from './pages/WishlistPage'
+import NotificationsPage from './pages/NotificationsPage'
+
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+  return null
+}
+
+export default function App() {
+  return (
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FAF9F6] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <ScrollToTop />
+      <Navbar />
+      <main className="flex-1">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/products/:id" element={<ProductDetailPage />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route
+            path="/account"
+            element={
+              <RequireAuth>
+                <AccountPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/wishlist"
+            element={
+              <RequireAuth>
+                <WishlistPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/notifications"
+            element={
+              <RequireAuth>
+                <NotificationsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RequireAdmin>
+                <Suspense
+                  fallback={
+                    <div className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-slate-500">
+                      Loading Admin Operations Console...
+                    </div>
+                  }
+                >
+                  <AdminDashboardPage />
+                </Suspense>
+              </RequireAdmin>
+            }
+          />
+          <Route path="/orders" element={<Navigate to="/account" replace />} />
+          <Route path="/customers" element={<Navigate to="/account" replace />} />
+        </Routes>
+      </main>
+      <Footer />
+      <CartDrawer />
+      <AiAssistantDrawer />
+      <Toasts />
+    </div>
+  )
+}

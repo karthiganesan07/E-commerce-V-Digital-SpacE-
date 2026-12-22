@@ -1,0 +1,32 @@
+# Root gitignore for V DigitaL SpacE monorepo
+.env
+**/.env
+.env.local
+.env.*.local
+**/.env.local
+**/.env.*.local
+!.env.example
+!**/.env.example
+
+# Build & Dependencies
+node_modules/
+**/node_modules/
+target/
+**/target/
+dist/
+**/dist/
+*.class
+*.jar
+!**/mvnw*
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE, Logs & OS artifacts
+.vscode/
+.idea/
+*.log
+hs_err_pid*.log
+replay_pid*.log
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480" role="img" aria-label="MONITORS">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="480" fill="url(#bg)"/>
+  <circle cx="540" cy="80" r="140" fill="#2DD4BF" fill-opacity="0.08"/>
+  <circle cx="100" cy="400" r="160" fill="#2DD4BF" fill-opacity="0.06"/>
+  <rect x='165' y='95' width='310' height='185' rx='12' fill='#2DD4BF' fill-opacity='0.15' stroke='#2DD4BF' stroke-width='8'/><path d='M300 280 L340 280 L355 315 L285 315 Z' fill='#2DD4BF'/><line x1='240' y1='316' x2='400' y2='316' stroke='#2DD4BF' stroke-width='8' stroke-linecap='round'/>
+  <text x="320" y="388" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="24" font-weight="800" letter-spacing="2" fill="#FFFFFF">MONITORS</text>
+  <text x="320" y="420" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="14" font-weight="500" fill="#2DD4BF">4K UHD &amp; 165Hz Curved</text>
+</svg>

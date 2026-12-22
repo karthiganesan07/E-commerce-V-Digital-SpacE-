@@ -1,0 +1,80 @@
+# Common Configuration
+---
+server:
+  port: 8090
+
+spring:
+  data:
+    mongodb:
+      auto-index-creation: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+    cookie-secure: ${COOKIE_SECURE:false}
+  admin:
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+    bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+
+# Local Development Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "local"
+  data:
+    mongodb:
+      uri: ${CUSTOMER_MONGODB_URI:${MONGODB_URI:mongodb://localhost:27017/customer}}
+
+# Docker Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "docker"
+  data:
+    mongodb:
+      uri: ${CUSTOMER_MONGODB_URI:${MONGODB_URI:mongodb://mongodb:27017/customer?authSource=admin}}
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://discovery:8761/eureka}
+
+# Kubernetes Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "k8s"
+  data:
+    mongodb:
+      uri: ${CUSTOMER_MONGODB_URI:${MONGODB_URI:mongodb://mongodb:27017/customer?authSource=admin}}
+
+# Production Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "prod"
+  data:
+    mongodb:
+      uri: ${CUSTOMER_MONGODB_URI:${MONGODB_URI}}
+      ssl:
+        enabled: ${MONGODB_SSL_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+  health:
+    mongo:
+      enabled: true

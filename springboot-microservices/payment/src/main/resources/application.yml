@@ -1,0 +1,44 @@
+spring:
+  config:
+    import: optional:configserver:http://localhost:8888
+  application:
+    name: payment-service
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "docker"
+    import: optional:configserver:http://config-server:8888
+  application:
+    name: payment-service
+
+server:
+  port: 8060
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: http://discovery:8761/eureka
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+application:
+  config:
+    order-url: ${ORDER_SERVICE_URL:http://localhost:8070/api/v1/orders}
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  currency: ${RAZORPAY_CURRENCY:INR}
+  mode: ${RAZORPAY_MODE:TEST}

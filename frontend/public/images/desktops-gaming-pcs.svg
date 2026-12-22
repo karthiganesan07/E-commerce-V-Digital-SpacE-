@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480" role="img" aria-label="DESKTOPS &amp; PCs">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#312E81"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="480" fill="url(#bg)"/>
+  <circle cx="540" cy="80" r="140" fill="#818CF8" fill-opacity="0.08"/>
+  <circle cx="100" cy="400" r="160" fill="#818CF8" fill-opacity="0.06"/>
+  <rect x='235' y='88' width='170' height='228' rx='14' fill='none' stroke='#818CF8' stroke-width='8'/><circle cx='320' cy='165' r='36' fill='#818CF8' fill-opacity='0.2' stroke='#818CF8' stroke-width='6'/><circle cx='320' cy='252' r='26' fill='none' stroke='#818CF8' stroke-width='6'/><line x1='265' y1='112' x2='375' y2='112' stroke='#818CF8' stroke-width='6' stroke-linecap='round'/>
+  <text x="320" y="388" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="24" font-weight="800" letter-spacing="2" fill="#FFFFFF">DESKTOPS &amp; PCs</text>
+  <text x="320" y="420" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="14" font-weight="500" fill="#818CF8">Workstations &amp; Gaming Rigs</text>
+</svg>

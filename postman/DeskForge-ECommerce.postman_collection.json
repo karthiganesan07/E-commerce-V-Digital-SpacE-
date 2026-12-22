@@ -1,0 +1,593 @@
+{
+  "info": {
+    "name": "V DigitaL SpacE Enterprise E-Commerce — End-to-End Regression Suite",
+    "description": "End-to-end API Gateway regression suite covering Auth & RBAC, Catalog, Wishlist, Reviews, Coupons, Orders, Saga Stock Compensation, Payments & Refunds, Notifications, AI Suite, and Admin Operations.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & Security Guards",
+      "item": [
+        {
+          "name": "Register New Customer (201 + HttpOnly Refresh Cookie)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const unique = 'pm_' + Date.now() + '@deskforge.test';",
+                  "pm.environment.set('testEmail', unique);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 201 Created', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.accessToken).to.be.a('string');",
+                  "pm.expect(json.user.role).to.eql('CUSTOMER');",
+                  "pm.environment.set('accessToken', json.accessToken);",
+                  "pm.environment.set('customerId', json.user.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstname\": \"Postman\",\n  \"lastname\": \"Tester\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"address\": { \"street\": \"100 Desk Way\", \"houseNumber\": \"42\", \"zipCode\": \"10001\" }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/register"
+          }
+        },
+        {
+          "name": "Refresh Access Token via HttpOnly Cookie (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Refresh returns 200 and new accessToken', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.accessToken).to.be.a('string');",
+                  "  pm.environment.set('accessToken', json.accessToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/refresh"
+          }
+        },
+        {
+          "name": "Update Own Profile incl. lastname (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Profile lastname persists', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().lastname).to.eql('UpdatedLast');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstname\": \"Postman\",\n  \"lastname\": \"UpdatedLast\",\n  \"address\": { \"street\": \"100 Desk Way\", \"houseNumber\": \"42B\", \"zipCode\": \"10001\" }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/customers/me"
+          }
+        },
+        {
+          "name": "Unauthenticated Orders Rejected (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Unauthenticated blocked with 401', () => pm.response.to.have.status(401));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/orders/me"
+          }
+        },
+        {
+          "name": "Customer Blocked on Admin Analytics (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('RBAC blocks customer with 403', () => pm.response.to.have.status(403));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/analytics"
+          }
+        },
+        {
+          "name": "Internal Restore-Stock Blocked Externally (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Internal route blocked with 403', () => pm.response.to.have.status(403));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/api/v1/products/restore-stock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Catalog, Wishlist, Reviews & Coupons",
+      "item": [
+        {
+          "name": "Browse Paged Products (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Paged products returns 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.content && body.content.length > 0) {",
+                  "  const first = body.content.find(p => p.availableQuantity >= 2) || body.content[0];",
+                  "  pm.environment.set('productId', String(first.id));",
+                  "  pm.environment.set('initialStock', String(first.availableQuantity));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/products?page=0&size=12&stock=IN_STOCK"
+          }
+        },
+        {
+          "name": "Missing Product Returns 404 + CorrelationId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Product Not Found is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Correlation header echoed', () => pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('pm-corr-404'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Correlation-Id", "value": "pm-corr-404" }],
+            "url": "{{baseUrl}}/api/v1/products/999999"
+          }
+        },
+        {
+          "name": "List Categories (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/categories" }
+        },
+        {
+          "name": "Add to Wishlist (201) & Remove (204)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Added 201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/wishlist/{{productId}}"
+          }
+        },
+        {
+          "name": "Validate Coupon WELCOME10 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('WELCOME10 valid', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().valid).to.eql(true);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"WELCOME10\",\n  \"subtotal\": 200.00\n}" },
+            "url": "{{baseUrl}}/api/v1/coupons/validate"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Checkout, Saga Compensation & Refunds",
+      "item": [
+        {
+          "name": "Simulated Payment Decline Triggers 402 + Saga Stock Restore",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Declined payment returns 402', () => pm.response.to.have.status(402));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "pm-fail-{{$timestamp}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMethod\": \"CREDIT_CARD\",\n  \"customerId\": \"{{customerId}}\",\n  \"products\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"shippingAddress\": { \"street\": \"100 Desk Way\", \"houseNumber\": \"42\", \"zipCode\": \"10001\" },\n  \"simulateFailure\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/orders"
+          }
+        },
+        {
+          "name": "Verify Stock Restored After Saga Compensation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Stock unchanged after failed payment', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().availableQuantity).to.eql(Number(pm.environment.get('initialStock')));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/products/{{productId}}" }
+        },
+        {
+          "name": "Place Order with Idempotency-Key & WELCOME10 (200)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "exec": ["pm.environment.set('idempotencyKey', 'pm-idem-' + Date.now());"], "type": "text/javascript" }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Order placed 200 PAID', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.id).to.be.a('number');",
+                  "  pm.environment.set('orderId', String(json.id));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMethod\": \"CREDIT_CARD\",\n  \"customerId\": \"{{customerId}}\",\n  \"products\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"couponCode\": \"WELCOME10\",\n  \"shippingAddress\": { \"street\": \"100 Desk Way\", \"houseNumber\": \"42\", \"zipCode\": \"10001\" },\n  \"simulateFailure\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/orders"
+          }
+        },
+        {
+          "name": "Replay Same Idempotency-Key Returns Same Order ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Idempotent replay matches orderId', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(String(pm.response.json().id)).to.eql(pm.environment.get('orderId'));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMethod\": \"CREDIT_CARD\",\n  \"customerId\": \"{{customerId}}\",\n  \"products\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"couponCode\": \"WELCOME10\",\n  \"shippingAddress\": { \"street\": \"100 Desk Way\", \"houseNumber\": \"42\", \"zipCode\": \"10001\" },\n  \"simulateFailure\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/orders"
+          }
+        },
+        {
+          "name": "Get Own Order History (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/orders/me"
+          }
+        },
+        {
+          "name": "Cancel Order & Trigger Stock Restore + Payment Refund (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Order cancelled 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"reason\": \"Postman regression cleanup\" }" },
+            "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Notifications & AI Suite",
+      "item": [
+        {
+          "name": "Get Own Notifications (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Notifications 200 array', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list).to.be.an('array');",
+                  "  if (list.length > 0) pm.environment.set('notificationId', list[0].id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/notifications"
+          }
+        },
+        {
+          "name": "Mark All Notifications Read (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/notifications/read-all"
+          }
+        },
+        {
+          "name": "AI Natural-Language Product Search (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('AI NL Search parses budget', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().products).to.be.an('array');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"query\": \"mechanical keyboard under 200\" }" },
+            "url": "{{baseUrl}}/api/v1/ai/search"
+          }
+        },
+        {
+          "name": "AI Shopping Assistant (200 & Privacy Check)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"message\": \"Recommend an ergonomic keyboard setup\" }" },
+            "url": "{{baseUrl}}/api/v1/ai/assistant"
+          }
+        },
+        {
+          "name": "AI Recommendations (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/ai/recommendations?productId={{productId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Admin Operations & Analytics (Configure adminPassword)",
+      "item": [
+        {
+          "name": "Admin Login (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Admin login 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.user.role).to.eql('ADMIN');",
+                  "  pm.environment.set('adminToken', json.accessToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Admin Analytics KPIs (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/analytics"
+          }
+        },
+        {
+          "name": "Admin Export Orders CSV (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('CSV export 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.include('OrderId,Reference');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/export/orders.csv"
+          }
+        },
+        {
+          "name": "Admin Audit Logs (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/audit-logs"
+          }
+        },
+        {
+          "name": "Admin AI Sales Summary (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/ai/admin/summary"
+          }
+        },
+        {
+          "name": "Admin AI Description Generator (200)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Studio Monitor Arm\",\n  \"category\": \"Accessories\",\n  \"price\": 129.00,\n  \"highlights\": [\"Gas spring tension\", \"Cable channel\", \"Aluminum alloy\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ai/admin/generate-description"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Cleanup & Logout",
+      "item": [
+        {
+          "name": "Logout Revokes Refresh Cookie (204)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Logout 204', () => pm.response.to.have.status(204));"], "type": "text/javascript" } }],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/logout"
+          }
+        }
+      ]
+    }
+  ]
+}

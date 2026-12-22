@@ -1,0 +1,63 @@
+# Java/Maven
+*.class
+*.jar
+*.war
+*.ear
+*.iml
+*.log
+*.tmp
+*.swp
+*.swo
+*.DS_Store
+*.idea/
+*.vscode/
+*.project
+*.classpath
+*.settings/
+*.factorypath
+*.apt_generated/
+*.classpath
+*.project
+*.settings/
+*.mvn/
+
+# Maven
+log/
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Eclipse
+*.launch
+.settings/
+.metadata/
+bin/
+
+# IntelliJ
+*.ipr
+*.iws
+*.idea/
+out/
+
+# OS generated
+.DS_Store
+Thumbs.db
+
+# Local secrets & environment
+.env
+.env.local
+.env.*.local
+hs_err_pid*.log
+replay_pid*.log
+
+# Misc
+*.bak
+*.tmp
+*.swp
+*.swo
+
+# Node
+node_modules/
+
+# VSCode
+.vscode/
+

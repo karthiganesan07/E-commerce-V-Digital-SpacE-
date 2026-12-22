@@ -1,0 +1,205 @@
+# Common Configuration
+---
+server:
+  port: 8070
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    database: postgresql
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    baseline-on-migrate: true
+    enabled: true
+    baseline-description: "init"
+    baseline-version: 0
+    user: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  cloud:
+    openfeign:
+      circuitbreaker:
+        enabled: false
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 3
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - in.pandac.ecommerce.exception.BusinessException
+          - jakarta.persistence.EntityNotFoundException
+    instances:
+      paymentService:
+        base-config: default
+      productService:
+        base-config: default
+      customerService:
+        base-config: default
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+        cancel-running-future: true
+    instances:
+      paymentService:
+        timeout-duration: 12s
+      productService:
+        timeout-duration: 6s
+      customerService:
+        timeout-duration: 4s
+  retry:
+    instances:
+      customerService:
+        max-attempts: 2
+        wait-duration: 150ms
+        ignore-exceptions:
+          - in.pandac.ecommerce.exception.BusinessException
+          - jakarta.persistence.EntityNotFoundException
+
+# Local Development Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "local"
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${ORDER_DB_URL:jdbc:postgresql://localhost:5432/order}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.OrderConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.OrderStatusEvent
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://localhost:8090/api/v1/customers}
+    payment-url: ${PAYMENT_SERVICE_URL:http://localhost:8060/api/v1/payments}
+    product-url: ${PRODUCT_SERVICE_URL:http://localhost:8050/api/v1/products}
+    coupon-url: ${COUPON_SERVICE_URL:http://localhost:8050/api/v1/coupons}
+
+# Docker Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "docker"
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${ORDER_DB_URL:jdbc:postgresql://postgresql:5432/order}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.OrderConfirmation
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+    payment-url: ${PAYMENT_SERVICE_URL:http://payment:8060/api/v1/payments}
+    product-url: ${PRODUCT_SERVICE_URL:http://product:8050/api/v1/products}
+
+# Kubernetes Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "k8s"
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${ORDER_DB_URL:jdbc:postgresql://postgresql:5432/order}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 15
+      minimum-idle: 5
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.OrderConfirmation
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://gateway:8080/api/v1/customers}
+    payment-url: ${PAYMENT_SERVICE_URL:http://gateway:8080/api/v1/payments}
+    product-url: ${PRODUCT_SERVICE_URL:http://gateway:8080/api/v1/products}
+
+# Production Profile
+---
+spring:
+  config:
+    activate:
+      on-profile: "prod"
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${ORDER_DB_URL:jdbc:postgresql://${DB_HOST:postgresql}:${DB_PORT:5432}/${DB_NAME:order}}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN:10}
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      leak-detection-threshold: 60000
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_SERVERS:kafka:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.OrderConfirmation
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        retries: 3
+        acks: all
+        compression.type: snappy
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+    payment-url: ${PAYMENT_SERVICE_URL:http://payment:8060/api/v1/payments}
+    product-url: ${PRODUCT_SERVICE_URL:http://product:8050/api/v1/products}
+    coupon-url: ${COUPON_SERVICE_URL:http://product:8050/api/v1/coupons}
+
+# Common Management Configuration
+---
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,flyway
+  endpoint:
+    health:
+      show-details: never
+  health:
+    db:
+      enabled: true
+    kafka:
+      enabled: true

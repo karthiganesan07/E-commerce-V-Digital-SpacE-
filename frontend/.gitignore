@@ -1,0 +1,8 @@
+# Frontend secrets & local env
+.env.local
+.env.*.local
+
+# Dependencies & build output
+node_modules/
+dist/
+*.log
