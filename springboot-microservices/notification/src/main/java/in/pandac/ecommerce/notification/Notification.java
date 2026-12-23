@@ -36,6 +36,9 @@ public class Notification {
     @Indexed
     private String recipientRole;
 
+    @Indexed(unique = true, sparse = true)
+    private String dedupeKey;
+
     private String title;
 
     private String message;

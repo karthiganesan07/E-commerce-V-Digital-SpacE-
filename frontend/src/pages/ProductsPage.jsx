@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search,
   Sparkles,
@@ -8,23 +8,57 @@ import {
   ChevronRight,
   Cpu,
   RotateCcw,
+  X,
+  LayoutGrid,
+  List,
+  Plus,
+  Eye,
+  Scale,
+  Flame,
+  Tag,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useStore } from '../context/StoreContext'
 import ProductCard from '../components/ProductCard'
 import { ProductSkeletonGrid, ErrorBanner, EmptyState } from '../components/States'
+import {
+  formatCurrency,
+  getCategoryImage,
+  getDiscountPercent,
+  getEffectivePrice,
+  getProductImage,
+  getStockMeta,
+} from '../lib/constants'
+import { handleProductImageError } from '../lib/imageMonitor'
 
 const PAGE_SIZE = 12
 
+const AI_EXAMPLES = [
+  'Laptops under ₹65000 in stock',
+  'Gaming GPUs under ₹75000',
+  'Mechanical keyboards under ₹8000',
+  '4K monitors for coding',
+]
+
 export default function ProductsPage() {
-  const { categories } = useStore()
+  const store = useStore()
+  const { categories, addToCart } = store
+  const openQuickView = store.openQuickView
+  const toggleCompare = store.toggleCompare
+  const isCompared = store.isCompared
   const [searchParams, setSearchParams] = useSearchParams()
 
   const initialCategory = searchParams.get('category') || ''
   const initialSubcategory = searchParams.get('subcategory') || ''
   const initialBrand = searchParams.get('brand') || ''
   const initialFeatured = searchParams.get('featured') === 'true'
+  const initialSort = searchParams.get('sort') || 'id_asc'
   const initialAi = searchParams.get('ai') || ''
+  const initialMinPrice = searchParams.get('minPrice') || ''
+  const initialMaxPrice = searchParams.get('maxPrice') || ''
+  const initialStock = searchParams.get('stock') || ''
+  const initialMinDiscount = Number(searchParams.get('minDiscount') || 0) || 0
+  const initialNewOnly = searchParams.get('newOnly') === 'true'
 
   const [aiMode, setAiMode] = useState(Boolean(initialAi))
   const [search, setSearch] = useState(initialAi || searchParams.get('search') || '')
@@ -32,11 +66,15 @@ export default function ProductsPage() {
   const [subcategory, setSubcategory] = useState(initialSubcategory)
   const [brand, setBrand] = useState(initialBrand)
   const [featuredOnly, setFeaturedOnly] = useState(initialFeatured)
-  const [minPrice, setMinPrice] = useState('')
-  const [maxPrice, setMaxPrice] = useState('')
-  const [stock, setStock] = useState('')
-  const [sort, setSort] = useState('id_asc')
+  const [minPrice, setMinPrice] = useState(initialMinPrice)
+  const [maxPrice, setMaxPrice] = useState(initialMaxPrice)
+  const [stock, setStock] = useState(initialStock)
+  const [minDiscount, setMinDiscount] = useState(initialMinDiscount)
+  const [newOnly, setNewOnly] = useState(initialNewOnly)
+  const [sort, setSort] = useState(initialSort)
   const [page, setPage] = useState(0)
+  const [viewMode, setViewMode] = useState('grid')
+  const allProducts = store.products || []
 
   const topCategories = categories.filter((c) => !c.parentId && Number(c.productCount ?? 1) > 0)
   const selectedTopCategory = topCategories.find(
@@ -68,6 +106,61 @@ export default function ProductsPage() {
           totalPages: 1,
           first: true,
           last: true,
+        })
+      } else if ((minDiscount > 0 || newOnly) && allProducts.length > 0) {
+        setAiMeta(null)
+        const q = search.trim().toLowerCase()
+        const b = brand.trim().toLowerCase()
+        const minP = minPrice !== '' ? Number(minPrice) : null
+        const maxP = maxPrice !== '' ? Number(maxPrice) : null
+        let list = allProducts.filter((p) => {
+          if (p.active === false) return false
+          if (minDiscount > 0 && getDiscountPercent(p) < minDiscount) return false
+          if (newOnly && !String(p.sku || '').toUpperCase().startsWith('VDS-')) return false
+          if (category && String(p.categoryName || '').toLowerCase() !== category.toLowerCase()) return false
+          if (subcategory && String(p.subcategoryName || '').toLowerCase() !== subcategory.toLowerCase()) return false
+          if (b && !String(p.brand || '').toLowerCase().includes(b)) return false
+          if (featuredOnly && !p.featured) return false
+          const eff = getEffectivePrice(p)
+          if (minP !== null && Number.isFinite(minP) && eff < minP) return false
+          if (maxP !== null && Number.isFinite(maxP) && eff > maxP) return false
+          const qty = Number(p.availableQuantity ?? 0)
+          const low = Number(p.lowStockThreshold ?? 10)
+          if (stock === 'in_stock' && qty <= 0) return false
+          if (stock === 'low_stock' && !(qty > 0 && qty <= low)) return false
+          if (stock === 'out_of_stock' && qty > 0) return false
+          if (q) {
+            const hay = `${p.name || ''} ${p.brand || ''} ${p.sku || ''} ${p.categoryName || ''} ${p.subcategoryName || ''}`.toLowerCase()
+            if (!hay.includes(q)) return false
+          }
+          return true
+        })
+        if (sort === 'price_asc') {
+          list.sort((a, b2) => getEffectivePrice(a) - getEffectivePrice(b2))
+        } else if (sort === 'price_desc') {
+          list.sort((a, b2) => getEffectivePrice(b2) - getEffectivePrice(a))
+        } else if (sort === 'name_asc') {
+          list.sort((a, b2) => String(a.name || '').localeCompare(String(b2.name || '')))
+        } else if (sort === 'newest') {
+          list.sort((a, b2) => Number(b2.id) - Number(a.id))
+        } else if (sort === 'popular') {
+          list.sort((a, b2) => Number(b2.salesCount || 0) - Number(a.salesCount || 0))
+        } else if (sort === 'featured') {
+          list.sort((a, b2) => Number(Boolean(b2.featured)) - Number(Boolean(a.featured)))
+        } else if (minDiscount > 0) {
+          list.sort((a, b2) => getDiscountPercent(b2) - getDiscountPercent(a))
+        } else {
+          list.sort((a, b2) => Number(b2.id) - Number(a.id))
+        }
+        const totalElements = list.length
+        const totalPages = Math.max(1, Math.ceil(totalElements / PAGE_SIZE))
+        const safePage = Math.min(page, totalPages - 1)
+        setItems(list.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE))
+        setPageMeta({
+          totalElements,
+          totalPages,
+          first: safePage <= 0,
+          last: safePage >= totalPages - 1,
         })
       } else {
         setAiMeta(null)
@@ -102,13 +195,14 @@ export default function ProductsPage() {
     } finally {
       setLoading(false)
     }
-  }, [aiMode, search, category, subcategory, brand, featuredOnly, minPrice, maxPrice, stock, sort, page])
+  }, [aiMode, search, category, subcategory, brand, featuredOnly, minPrice, maxPrice, stock, minDiscount, newOnly, sort, page, allProducts])
 
   useEffect(() => {
     const nextCat = searchParams.get('category') || ''
     const nextSub = searchParams.get('subcategory') || ''
     const nextBrand = searchParams.get('brand') || ''
     const nextFeatured = searchParams.get('featured') === 'true'
+    const nextSort = searchParams.get('sort') || 'id_asc'
     const nextAi = searchParams.get('ai') || ''
     const nextSearch = searchParams.get('search') || ''
     if (nextAi) {
@@ -122,6 +216,12 @@ export default function ProductsPage() {
     setSubcategory(nextSub)
     setBrand(nextBrand)
     setFeaturedOnly(nextFeatured)
+    setMinPrice(searchParams.get('minPrice') || '')
+    setMaxPrice(searchParams.get('maxPrice') || '')
+    setStock(searchParams.get('stock') || '')
+    setMinDiscount(Number(searchParams.get('minDiscount') || 0) || 0)
+    setNewOnly(searchParams.get('newOnly') === 'true')
+    setSort(nextSort)
     setPage(0)
   }, [searchParams])
 
@@ -145,10 +245,28 @@ export default function ProductsPage() {
     setMinPrice('')
     setMaxPrice('')
     setStock('')
+    setMinDiscount(0)
+    setNewOnly(false)
     setSort('id_asc')
     setPage(0)
     setSearchParams({})
   }
+
+  const activeChips = [
+    search.trim() && { key: 'search', label: `Search: "${search.trim()}"`, clear: () => { setSearch(''); setPage(0) } },
+    category && { key: 'cat', label: `Category: ${category}`, clear: () => { setCategory(''); setSubcategory(''); setPage(0) } },
+    subcategory && { key: 'sub', label: `Type: ${subcategory}`, clear: () => { setSubcategory(''); setPage(0) } },
+    brand.trim() && { key: 'brand', label: `Brand: ${brand.trim()}`, clear: () => { setBrand(''); setPage(0) } },
+    featuredOnly && { key: 'feat', label: 'Featured Only', clear: () => { setFeaturedOnly(false); setPage(0) } },
+    minDiscount > 0 && { key: 'disc', label: `${minDiscount}%+ OFF Deals`, clear: () => { setMinDiscount(0); setPage(0) } },
+    newOnly && { key: 'new', label: 'New Arrivals (VDS)', clear: () => { setNewOnly(false); setPage(0) } },
+    (minPrice || maxPrice) && {
+      key: 'price',
+      label: `Price: ${minPrice ? `₹${minPrice}` : '₹0'} – ${maxPrice ? `₹${maxPrice}` : 'Any'}`,
+      clear: () => { setMinPrice(''); setMaxPrice(''); setPage(0) },
+    },
+    stock && { key: 'stock', label: `Stock: ${stock.replace('_', ' ')}`, clear: () => { setStock(''); setPage(0) } },
+  ].filter(Boolean)
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
@@ -161,7 +279,7 @@ export default function ProductsPage() {
             Explore Products
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Server-side filtering, sorting, pagination, and Natural-Language AI Search
+            Server-side filtering, sorting, pagination, quick-view specs, and AI Smart Search
           </p>
         </div>
 
@@ -243,6 +361,25 @@ export default function ProductsPage() {
           </button>
         </div>
 
+        {aiMode && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">Try prompt:</span>
+            {AI_EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                type="button"
+                onClick={() => {
+                  setSearch(ex)
+                  setPage(0)
+                }}
+                className="rounded-full border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        )}
+
         {!aiMode && (
           <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
             {topCategories.length > 0 && (
@@ -285,7 +422,7 @@ export default function ProductsPage() {
 
             {visibleSubcategories.length > 0 && selectedTopCategory && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                   Subcategories:
                 </span>
                 <button
@@ -322,6 +459,73 @@ export default function ProductsPage() {
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                Quick Picks:
+              </span>
+              {[20, 40].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => {
+                    setMinDiscount((cur) => (cur === pct ? 0 : pct))
+                    setPage(0)
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    minDiscount === pct
+                      ? 'border-amber-500 bg-amber-500 text-slate-950'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'
+                  }`}
+                >
+                  <Flame className="h-3 w-3" />
+                  {pct}%+ OFF
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setNewOnly((v) => !v)
+                  setPage(0)
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  newOnly
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                }`}
+              >
+                <Tag className="h-3 w-3" />
+                New Arrivals
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStock((cur) => (cur === 'in_stock' ? '' : 'in_stock'))
+                  setPage(0)
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  stock === 'in_stock'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:bg-blue-600'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                In Stock Only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeaturedOnly((v) => !v)
+                  setPage(0)
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  featuredOnly
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                Featured
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
               <select
                 value={category}
@@ -345,10 +549,15 @@ export default function ProductsPage() {
                 value={subcategory}
                 onChange={(e) => {
                   const val = e.target.value
+                  const parentHint = e.target.selectedOptions?.[0]?.dataset?.parent
                   setSubcategory(val)
                   if (val && !category) {
-                    const matched = categories.find((c) => c.name === val)
-                    if (matched?.parentName) setCategory(matched.parentName)
+                    if (parentHint) {
+                      setCategory(parentHint)
+                    } else {
+                      const matched = categories.find((c) => c.parentId && c.name === val) || categories.find((c) => c.name === val)
+                      if (matched?.parentName) setCategory(matched.parentName)
+                    }
                   }
                   setPage(0)
                 }}
@@ -356,11 +565,14 @@ export default function ProductsPage() {
                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="">All Subcategories</option>
-                {visibleSubcategories.map((c) => (
-                  <option key={c.id || c.name} value={c.name}>
-                    {c.name}{c.productCount != null ? ` (${c.productCount})` : ''}
-                  </option>
-                ))}
+                {visibleSubcategories.map((c) => {
+                  const hasDupName = !category && visibleSubcategories.filter((x) => x.name.toLowerCase() === c.name.toLowerCase()).length > 1
+                  return (
+                    <option key={c.id || c.name} value={c.name} data-parent={c.parentName || ''}>
+                      {c.name}{hasDupName && c.parentName ? ` — ${c.parentName}` : ''}{c.productCount != null ? ` (${c.productCount})` : ''}
+                    </option>
+                  )
+                })}
               </select>
 
               <input
@@ -458,6 +670,22 @@ export default function ProductsPage() {
         )}
       </form>
 
+      {activeChips.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+          {activeChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.clear}
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
+            >
+              {chip.label}
+              <X className="h-3 w-3" />
+            </button>
+          ))}
+        </div>
+      )}
+
       {loading ? (
         <ProductSkeletonGrid count={8} />
       ) : error ? (
@@ -478,16 +706,125 @@ export default function ProductsPage() {
         />
       ) : (
         <>
-          <div className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-            Showing <strong className="text-slate-800 dark:text-white">{items.length}</strong> of{' '}
-            <strong className="text-slate-800 dark:text-white">{pageMeta.totalElements}</strong> items
+          <div className="mb-4 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              Showing <strong className="text-slate-800 dark:text-white">{items.length}</strong> of{' '}
+              <strong className="text-slate-800 dark:text-white">{pageMeta.totalElements}</strong> items
+            </span>
+            <div className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                className={`rounded-md p-1.5 cursor-pointer ${viewMode === 'grid' ? 'bg-slate-900 text-white dark:bg-blue-600' : 'text-slate-500'}`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                className={`rounded-md p-1.5 cursor-pointer ${viewMode === 'list' ? 'bg-slate-900 text-white dark:bg-blue-600' : 'text-slate-500'}`}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {items.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          {viewMode === 'list' ? (
+            <div className="space-y-3">
+              {items.map((product) => {
+                const st = getStockMeta(product.availableQuantity, product.lowStockThreshold)
+                const oos = Number(product.availableQuantity) <= 0
+                const compared = typeof isCompared === 'function' ? isCompared(product.id) : false
+                return (
+                  <div
+                    key={product.id}
+                    className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <Link
+                      to={`/products/${product.id}`}
+                      className="flex h-24 w-28 shrink-0 items-center justify-center rounded-xl bg-[#F4F5F7] p-2 dark:bg-slate-800"
+                    >
+                      <img
+                        src={getProductImage(product)}
+                        onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
+                        alt={product.name}
+                        className="max-h-full w-full object-contain"
+                      />
+                    </Link>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {product.brand && <span className="font-bold text-blue-600 dark:text-blue-400">{product.brand}</span>}
+                        <span className="text-slate-400">· {product.subcategoryName || product.categoryName}</span>
+                        <span className={`ml-auto sm:ml-2 rounded-full border px-2 py-0.5 text-[10px] font-medium ${st.badgeClass}`}>
+                          {st.shortLabel}
+                        </span>
+                      </div>
+                      <Link
+                        to={`/products/${product.id}`}
+                        className="mt-1 block font-display text-base font-bold text-slate-900 hover:text-blue-600 dark:text-white"
+                      >
+                        {product.name}
+                      </Link>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {product.description}
+                      </p>
+                    </div>
+                    <div className="flex sm:flex-col sm:items-end justify-between gap-2 shrink-0">
+                      <div className="text-right">
+                        <span className="font-display text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+                          {formatCurrency(getEffectivePrice(product))}
+                        </span>
+                        {getDiscountPercent(product) > 0 && (
+                          <span className="ml-1.5 text-xs text-emerald-600 font-bold">
+                            -{getDiscountPercent(product)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {typeof openQuickView === 'function' && (
+                          <button
+                            type="button"
+                            onClick={() => openQuickView(product)}
+                            className="rounded-full border border-slate-200 p-2 text-slate-600 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                            aria-label={`Quick view ${product.name}`}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {typeof toggleCompare === 'function' && (
+                          <button
+                            type="button"
+                            onClick={() => toggleCompare(product)}
+                            className={`rounded-full border p-2 cursor-pointer ${compared ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'}`}
+                            aria-label={`Compare ${product.name}`}
+                          >
+                            <Scale className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={oos}
+                          onClick={() => addToCart(product, 1)}
+                          className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-40 dark:bg-blue-600 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {oos ? 'Unavailable' : 'Add'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {items.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
 
           {!aiMode && pageMeta.totalPages > 1 && (
             <div className="mt-8 flex items-center justify-center gap-3">

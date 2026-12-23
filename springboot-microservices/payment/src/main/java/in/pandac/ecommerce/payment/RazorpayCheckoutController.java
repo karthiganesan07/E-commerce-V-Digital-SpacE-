@@ -64,7 +64,7 @@ public class RazorpayCheckoutController {
     public ResponseEntity<WebhookAckResponse> handleWebhook(
             @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature,
             @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventId,
-            @RequestBody String rawPayload
+            @RequestBody(required = false) String rawPayload
     ) {
         return ResponseEntity.ok(razorpayService.processWebhook(rawPayload, signature, eventId));
     }

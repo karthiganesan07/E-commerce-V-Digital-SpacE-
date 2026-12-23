@@ -95,16 +95,28 @@ if (-not $SkipInfra) {
 }
 
 if ($WithMailDev) {
+    $mailpit = Get-Command mailpit -ErrorAction SilentlyContinue
     $maildev = Get-Command maildev -ErrorAction SilentlyContinue
-    if ($maildev) {
+    if ($mailpit) {
+        if (-not (Test-PortOpen 1025)) {
+            $mdProc = Start-Process -FilePath $mailpit.Source -WindowStyle Hidden -PassThru
+            $pids['mailpit'] = $mdProc.Id
+        }
+        $env:MAIL_ENABLED = 'true'
+        $env:MAIL_HOST = 'localhost'
+        $env:MAIL_PORT = '1025'
+        Write-Host "[UP] Mailpit enabled (SMTP :1025, UI http://localhost:8025)"
+    } elseif ($maildev) {
         if (-not (Test-PortOpen 1025)) {
             $mdProc = Start-Process -FilePath $maildev.Source -WindowStyle Hidden -PassThru
             $pids['maildev'] = $mdProc.Id
         }
         $env:MAIL_ENABLED = 'true'
+        $env:MAIL_HOST = 'localhost'
+        $env:MAIL_PORT = '1025'
         Write-Host "[UP] MailDev enabled (SMTP :1025, UI http://localhost:1080)"
     } else {
-        Write-Warning "MailDev CLI not found; keeping MAIL_ENABLED=false."
+        Write-Warning "Neither Mailpit nor MailDev CLI found; keeping MAIL_ENABLED=false."
         $env:MAIL_ENABLED = 'false'
     }
 }

@@ -132,7 +132,10 @@ class OrderRazorpayFlowTest {
 
         assertThat(confirmed.status()).isEqualTo(OrderStatus.CONFIRMED);
         assertThat(confirmed.paymentId()).isEqualTo(77);
-        verify(orderProducer).sendOrderConfirmation(any());
+        var confirmCaptor = org.mockito.ArgumentCaptor.forClass(in.pandac.ecommerce.kafka.OrderConfirmation.class);
+        verify(orderProducer).sendOrderConfirmation(confirmCaptor.capture());
+        assertThat(confirmCaptor.getValue().customer()).isNotNull();
+        assertThat(confirmCaptor.getValue().customer().id()).isEqualTo("cust-1");
         verify(orderProducer).sendOrderStatusUpdate(any());
     }
 

@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Service
@@ -226,7 +227,9 @@ public class PaymentService {
                 saved.getCustomerId(),
                 saved.getStatus().name(),
                 normalizedReason,
-                refundResult.refundTransactionId()
+                refundResult.refundTransactionId(),
+                saved.getRefundId(),
+                saved.getRefundedAt() != null ? saved.getRefundedAt().toString() : LocalDateTime.now().toString()
         ));
 
         return mapper.toPaymentResponse(saved);
@@ -487,7 +490,9 @@ public class PaymentService {
                     saved.getCustomerId(),
                     PaymentStatus.REFUNDED.name(),
                     normalizedReason,
-                    saved.getRefundId() != null ? saved.getRefundId() : saved.getTransactionId()
+                    saved.getRefundId() != null ? saved.getRefundId() : saved.getTransactionId(),
+                    saved.getRefundId(),
+                    saved.getRefundedAt() != null ? saved.getRefundedAt().toString() : LocalDateTime.now().toString()
             ));
             return mapper.toPaymentResponse(saved);
         }
@@ -511,7 +516,9 @@ public class PaymentService {
                 saved.getCustomerId(),
                 saved.getStatus().name(),
                 "Refund initiated on Razorpay (" + saved.getRefundStatus() + ")",
-                saved.getRefundId() != null ? saved.getRefundId() : saved.getTransactionId()
+                saved.getRefundId() != null ? saved.getRefundId() : saved.getTransactionId(),
+                saved.getRefundId(),
+                LocalDateTime.now().toString()
         ));
         return mapper.toPaymentResponse(saved);
     }
@@ -520,13 +527,32 @@ public class PaymentService {
         String truncated = errorMessage != null && errorMessage.length() > 500
                 ? errorMessage.substring(0, 500)
                 : errorMessage;
+        boolean stateChanged = payment.getStatus() != PaymentStatus.REFUND_FAILED
+                || !Objects.equals(truncated, payment.getRefundError());
         payment.setStatus(PaymentStatus.REFUND_FAILED);
         payment.setRefundStatus("FAILED");
         payment.setRefundError(truncated);
         if (payment.getRefundInitiatedAt() == null) {
             payment.setRefundInitiatedAt(LocalDateTime.now());
         }
-        repository.save(payment);
+        Payment saved = repository.save(payment);
+        if (stateChanged) {
+            publishNotificationQuietly(new PaymentNotificationRequest(
+                    saved.getOrderReference(),
+                    saved.getRefundAmount() != null ? saved.getRefundAmount() : saved.getAmount(),
+                    saved.getPaymentMethod(),
+                    "V DigitaL SpacE",
+                    "Customer",
+                    "",
+                    saved.getOrderId(),
+                    saved.getCustomerId(),
+                    PaymentStatus.REFUND_FAILED.name(),
+                    truncated,
+                    saved.getRefundId() != null ? saved.getRefundId() : saved.getTransactionId(),
+                    saved.getRefundId(),
+                    LocalDateTime.now().toString()
+            ));
+        }
     }
 
     private long toPaise(BigDecimal amount) {

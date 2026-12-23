@@ -54,6 +54,7 @@ class GatewayM8RbacRoutesTest {
         String token = makeToken("c1", "cust@example.com", "CUSTOMER");
         for (String path : new String[]{
                 "/api/v1/admin/analytics",
+                "/api/v1/admin/invoices",
                 "/api/v1/admin/export/orders.csv",
                 "/api/v1/admin/audit-logs",
                 "/api/v1/ai/admin/summary",
@@ -91,6 +92,22 @@ class GatewayM8RbacRoutesTest {
         var notifEx = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/notifications"));
         filter.filter(notifEx, e -> Mono.empty()).block();
         assertThat(notifEx.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        var invUnauthEx = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/invoices/me"));
+        filter.filter(invUnauthEx, e -> Mono.empty()).block();
+        assertThat(invUnauthEx.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        String customerToken = makeToken("cust-inv", "inv@example.com", "CUSTOMER");
+        var capturedUserId = new AtomicReference<String>();
+        var invCustReq = MockServerHttpRequest.get("/api/v1/invoices/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken);
+        var invCustEx = MockServerWebExchange.from(invCustReq);
+        filter.filter(invCustEx, e -> {
+            capturedUserId.set(e.getRequest().getHeaders().getFirst("X-User-Id"));
+            return Mono.empty();
+        }).block();
+        assertThat(invCustEx.getResponse().getStatusCode()).isNull();
+        assertThat(capturedUserId.get()).isEqualTo("cust-inv");
 
         var capturedSpoofed = new AtomicReference<String>("unexpected");
         var recReq = MockServerHttpRequest.get("/api/v1/ai/recommendations")

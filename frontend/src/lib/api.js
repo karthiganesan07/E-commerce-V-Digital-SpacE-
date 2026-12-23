@@ -126,6 +126,61 @@ async function request(path, options = {}, { _retried = false } = {}) {
   return data
 }
 
+async function triggerPdfDownload(path, fallbackFilename, { _retried = false } = {}) {
+  const url = `${API_BASE_URL}${path}`
+  const headers = {}
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`
+  }
+
+  let response
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers,
+    })
+  } catch {
+    throw new ApiError(
+      `Cannot reach backend API at ${API_BASE_URL}. Confirm the API Gateway and services are running.`,
+      { status: 0 }
+    )
+  }
+
+  if (response.status === 401 && !_retried && refreshHandler) {
+    try {
+      const nextToken = await runSingleFlightRefresh()
+      if (nextToken) {
+        return triggerPdfDownload(path, fallbackFilename, { _retried: true })
+      }
+    } catch {
+      // Fall through to 401 error
+    }
+  }
+
+  if (!response.ok) {
+    const data = await parseBody(response)
+    const msg = (data && typeof data === 'object' && data.message)
+      ? data.message
+      : `PDF download failed (${response.status})`
+    throw new ApiError(msg, { status: response.status, raw: data })
+  }
+
+  const disposition = response.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match?.[1] || fallbackFilename
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(objectUrl)
+  return filename
+}
+
 function buildQuery(params = {}) {
   const sp = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => {
@@ -212,6 +267,29 @@ export const api = {
     request(`/api/v1/coupons/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
   deleteCoupon: (id) => request(`/api/v1/coupons/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  // Persistent Cart (PostgreSQL-backed via order-service)
+  getCart: () => request('/api/v1/cart'),
+  addCartItem: (productId, quantity = 1, expectedUnitPrice) =>
+    request('/api/v1/cart/items', {
+      method: 'POST',
+      body: { productId, quantity, ...(expectedUnitPrice != null ? { expectedUnitPrice } : {}) },
+    }),
+  updateCartItem: (productId, quantity, expectedUnitPrice) =>
+    request(`/api/v1/cart/items/${encodeURIComponent(productId)}`, {
+      method: 'PUT',
+      body: { quantity, ...(expectedUnitPrice != null ? { expectedUnitPrice } : {}) },
+    }),
+  removeCartItem: (productId) =>
+    request(`/api/v1/cart/items/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
+  clearCart: (includeSaved = false) =>
+    request(`/api/v1/cart${buildQuery({ includeSaved: includeSaved || undefined })}`, { method: 'DELETE' }),
+  saveCartItemForLater: (productId) =>
+    request(`/api/v1/cart/items/${encodeURIComponent(productId)}/save-for-later`, { method: 'POST' }),
+  moveSavedCartItemToCart: (productId) =>
+    request(`/api/v1/cart/items/${encodeURIComponent(productId)}/move-to-cart`, { method: 'POST' }),
+  mergeGuestCart: (payload) =>
+    request('/api/v1/cart/merge', { method: 'POST', body: payload }),
+
   // Orders & Order Lines
   createOrder: (payload, idempotencyKey) =>
     request('/api/v1/orders', {
@@ -287,6 +365,30 @@ export const api = {
   aiAdminSummary: () => request('/api/v1/ai/admin/summary'),
   aiGenerateDescription: (payload) =>
     request('/api/v1/ai/admin/generate-description', { method: 'POST', body: payload }),
+
+  // Invoices & Credit Notes (GST Billing)
+  getMyInvoices: () => request('/api/v1/invoices/me'),
+  getInvoiceByOrder: (orderId) =>
+    request(`/api/v1/invoices/order/${encodeURIComponent(orderId)}`),
+  generateInvoice: (orderId) =>
+    request(`/api/v1/invoices/order/${encodeURIComponent(orderId)}`, { method: 'POST' }),
+  downloadInvoicePdf: (invoiceId, invoiceNumber) =>
+    triggerPdfDownload(
+      `/api/v1/invoices/${encodeURIComponent(invoiceId)}/pdf`,
+      `${invoiceNumber || `invoice-${invoiceId}`}.pdf`
+    ),
+  generateCreditNote: (orderId, reason) =>
+    request(`/api/v1/invoices/order/${encodeURIComponent(orderId)}/credit-note`, {
+      method: 'POST',
+      body: reason ? { reason } : {},
+    }),
+  downloadCreditNotePdf: (creditNoteId, creditNoteNumber) =>
+    triggerPdfDownload(
+      `/api/v1/invoices/credit-notes/${encodeURIComponent(creditNoteId)}/pdf`,
+      `${creditNoteNumber || `credit-note-${creditNoteId}`}.pdf`
+    ),
+  getAdminInvoices: (params = {}) =>
+    request(`/api/v1/admin/invoices${buildQuery(params)}`),
 
   // Admin Ops (Analytics, Exports, Audit Logs)
   getAdminAnalytics: () => request('/api/v1/admin/analytics'),

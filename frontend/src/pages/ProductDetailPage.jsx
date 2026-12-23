@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Heart,
@@ -10,6 +10,19 @@ import {
   ShieldCheck,
   Trash2,
   Sparkles,
+  Scale,
+  Receipt,
+  ZoomIn,
+  X,
+  Clock,
+  Bell,
+  BellRing,
+  Package,
+  Zap,
+  MapPin,
+  Truck,
+  RotateCcw,
+  CheckCircle2,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useStore } from '../context/StoreContext'
@@ -28,9 +41,36 @@ import { handleProductImageError } from '../lib/imageMonitor'
 import { ErrorBanner } from '../components/States'
 import ProductCard from '../components/ProductCard'
 
+const PINCODE_KEY = 'vds_pincode_v1'
+
+function estimateDeliveryByPincode(pin) {
+  if (!/^[1-9]\d{5}$/.test(pin)) return null
+  const first = pin[0]
+  if (first === '5' || first === '6') {
+    return { zone: 'South India Express Hub', days: '2–3 business days', dispatch: 'Dispatches within 24 hrs' }
+  }
+  if (first === '1' || first === '4' || first === '7') {
+    return { zone: 'Metro Air Corridor', days: '3–4 business days', dispatch: 'Dispatches within 24 hrs' }
+  }
+  if (first === '9') {
+    return { zone: 'Priority Postal Zone', days: '5–7 business days', dispatch: 'Dispatches in 24–48 hrs' }
+  }
+  return { zone: 'Standard National Network', days: '4–5 business days', dispatch: 'Dispatches within 24–36 hrs' }
+}
+
 export default function ProductDetailPage() {
   const { id } = useParams()
-  const { addToCart, toggleWishlist, isWishlisted, notify } = useStore()
+  const navigate = useNavigate()
+  const store = useStore()
+  const { addToCart, toggleWishlist, isWishlisted, notify } = store
+  const toggleCompare = store.toggleCompare
+  const isCompared = store.isCompared
+  const recordProductView = store.recordProductView
+  const toggleRestockWatch = store.toggleRestockWatch
+  const isWatchingRestock = store.isWatchingRestock
+  const allProducts = store.products || []
+  const recentProducts = (store.recentProducts || []).filter((p) => Number(p.id) !== Number(id)).slice(0, 4)
+
   const { isAuthenticated, user } = useAuth()
 
   const [product, setProduct] = useState(null)
@@ -39,6 +79,50 @@ export default function ProductDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [qty, setQty] = useState(1)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [pincode, setPincode] = useState(() => {
+    try {
+      return localStorage.getItem(PINCODE_KEY) || ''
+    } catch {
+      return ''
+    }
+  })
+  const [checkedPin, setCheckedPin] = useState(() => {
+    try {
+      const saved = localStorage.getItem(PINCODE_KEY) || ''
+      return /^[1-9]\d{5}$/.test(saved) ? saved : ''
+    } catch {
+      return ''
+    }
+  })
+  const [pinError, setPinError] = useState('')
+
+  function handleCheckPincode(e) {
+    e.preventDefault()
+    const clean = pincode.trim()
+    if (!/^[1-9]\d{5}$/.test(clean)) {
+      setPinError('Enter a valid 6-digit Indian PIN code (e.g. 600001).')
+      setCheckedPin('')
+      return
+    }
+    setPinError('')
+    setCheckedPin(clean)
+    try {
+      localStorage.setItem(PINCODE_KEY, clean)
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleBuyNow() {
+    if (!product || outOfStock) return
+    const ok = addToCart(product, qty)
+    if (ok !== false) {
+      navigate('/cart')
+    }
+  }
+
+  const deliveryInfo = checkedPin ? estimateDeliveryByPincode(checkedPin) : null
 
   const [rating, setRating] = useState(5)
   const [title, setTitle] = useState('')
@@ -55,6 +139,9 @@ export default function ProductDetailPage() {
         api.aiRecommendations(id).catch(() => ({ products: [] })),
       ])
       setProduct(prod)
+      if (prod?.id && typeof recordProductView === 'function') {
+        recordProductView(prod.id)
+      }
       setReviews(Array.isArray(revList) ? revList : [])
       setRecs(recResp?.products || [])
     } catch (err) {
@@ -62,10 +149,11 @@ export default function ProductDetailPage() {
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, recordProductView])
 
   useEffect(() => {
     setQty(1)
+    setLightboxOpen(false)
     loadAll()
   }, [loadAll])
 
@@ -84,6 +172,20 @@ export default function ProductDetailPage() {
       setComment('')
     }
   }, [myReview?.id])
+
+  const ratingHistogram = useMemo(() => {
+    const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+    reviews.forEach((r) => {
+      const star = Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5)))
+      counts[star] += 1
+    })
+    const total = Math.max(1, reviews.length)
+    return [5, 4, 3, 2, 1].map((star) => ({
+      star,
+      count: counts[star],
+      pct: Math.round((counts[star] / total) * 100),
+    }))
+  }, [reviews])
 
   async function handleReviewSubmit(e) {
     e.preventDefault()
@@ -140,6 +242,11 @@ export default function ProductDetailPage() {
   const outOfStock = Number(product.availableQuantity) <= 0
   const maxQty = Math.max(1, Math.floor(Number(product.availableQuantity) || 1))
   const wishlisted = isWishlisted(product.id)
+  const compared = typeof isCompared === 'function' ? isCompared(product.id) : false
+  const effectiveUnitPrice = getEffectivePrice(product)
+  const totalInclusive = effectiveUnitPrice * qty
+  const baseTaxable = totalInclusive / 1.18
+  const gstHalf = (totalInclusive - baseTaxable) / 2
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
@@ -153,13 +260,22 @@ export default function ProductDetailPage() {
 
       <div className="grid gap-10 lg:grid-cols-12">
         <div className="lg:col-span-6">
-          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-[#F4F5F7] p-4 dark:border-slate-800 dark:bg-slate-800/70">
+          <div className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-b from-[#F4F5F7] to-[#ECEEF2] p-4 dark:border-slate-800 dark:from-slate-800/80 dark:to-slate-900/80">
             <img
               src={getProductImage(product)}
               onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
               alt={product.name}
-              className="aspect-[4/3] w-full object-contain"
+              className="aspect-[4/3] w-full object-contain transition duration-300 group-hover:scale-[1.03]"
             />
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              aria-label="Zoom product image"
+              className="absolute right-4 bottom-4 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200 cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+              Zoom
+            </button>
           </div>
         </div>
 
@@ -180,7 +296,7 @@ export default function ProductDetailPage() {
               </Link>
             )}
             {product.featured && (
-              <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
                 Featured
               </span>
             )}
@@ -189,7 +305,7 @@ export default function ProductDetailPage() {
                 {product.brand}
               </span>
             )}
-            <span className="text-xs font-mono text-slate-400 break-all">
+            <span className="text-xs font-mono text-slate-600 dark:text-slate-400 break-all">
               SKU: {product.sku || `#${product.id}`}
             </span>
             <span className={`sm:ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${stock.badgeClass}`}>
@@ -204,7 +320,7 @@ export default function ProductDetailPage() {
 
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <span className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-              {formatCurrency(getEffectivePrice(product))}
+              {formatCurrency(effectiveUnitPrice)}
             </span>
             {getDiscountPercent(product) > 0 && (
               <>
@@ -221,6 +337,74 @@ export default function ProductDetailPage() {
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                 {Number(product.averageRating).toFixed(1)} · {product.reviewCount} reviews
               </span>
+            )}
+          </div>
+
+          {/* Interactive GST Tax Invoice Breakdown Preview */}
+          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900/80">
+            <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                GST Tax Invoice Breakdown ({qty} {qty === 1 ? 'unit' : 'units'})
+              </span>
+              <span className="tabular-nums font-bold">{formatCurrency(totalInclusive)}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>Taxable: <strong className="text-slate-700 dark:text-slate-300 tabular-nums">{formatCurrency(baseTaxable)}</strong></span>
+              <span>CGST (9%): <strong className="text-slate-700 dark:text-slate-300 tabular-nums">{formatCurrency(gstHalf)}</strong></span>
+              <span>SGST (9%): <strong className="text-slate-700 dark:text-slate-300 tabular-nums">{formatCurrency(gstHalf)}</strong></span>
+            </div>
+          </div>
+
+          {/* Live Stock Urgency Bar + Volume Quote Quick Tiers */}
+          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Live Stock Meter
+              </span>
+              <span className="tabular-nums text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                {outOfStock
+                  ? '0 units available'
+                  : Number(product.availableQuantity) <= Number(product.lowStockThreshold ?? 10)
+                    ? `Low stock — only ${product.availableQuantity} left`
+                    : `${product.availableQuantity} units ready to ship`}
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  outOfStock
+                    ? 'w-0 bg-rose-500'
+                    : Number(product.availableQuantity) <= Number(product.lowStockThreshold ?? 10)
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+                style={{ width: `${Math.min(100, Math.round((Math.max(0, Number(product.availableQuantity)) / 50) * 100))}%` }}
+              />
+            </div>
+
+            {!outOfStock && maxQty >= 2 && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Bulk / Office Order Quote:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 5, 10, 25].filter((tier) => tier <= maxQty).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setQty(tier)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                        qty === tier
+                          ? 'bg-slate-900 text-white dark:bg-blue-600'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      {tier}x
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
@@ -273,11 +457,22 @@ export default function ProductDetailPage() {
               type="button"
               disabled={outOfStock}
               onClick={() => addToCart(product, qty)}
-              className="flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-full bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-600 disabled:opacity-40 dark:bg-blue-600 cursor-pointer"
+              className="flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-full bg-slate-900 px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-600 disabled:opacity-40 dark:bg-blue-600 cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4" />
               {outOfStock ? 'Out of Stock' : `Add ${qty} to Cart`}
             </button>
+
+            {!outOfStock && (
+              <button
+                type="button"
+                onClick={handleBuyNow}
+                className="flex flex-1 min-w-[130px] items-center justify-center gap-1.5 rounded-full bg-amber-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 cursor-pointer"
+              >
+                <Zap className="h-4 w-4" />
+                Buy Now
+              </button>
+            )}
 
             <button
               type="button"
@@ -291,15 +486,173 @@ export default function ProductDetailPage() {
             >
               <Heart className={`h-5 w-5 ${wishlisted ? 'fill-current' : ''}`} />
             </button>
+
+            {typeof toggleCompare === 'function' && (
+              <button
+                type="button"
+                onClick={() => toggleCompare(product)}
+                aria-label={compared ? 'Remove from compare' : 'Add to compare'}
+                className={`inline-flex h-12 items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition cursor-pointer ${
+                  compared
+                    ? 'border-blue-500 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                <Scale className="h-4 w-4" />
+                {compared ? 'In Compare' : 'Compare'}
+              </button>
+            )}
+
+            {typeof toggleRestockWatch === 'function' && (
+              <button
+                type="button"
+                onClick={() => toggleRestockWatch(product)}
+                aria-label={isWatchingRestock?.(product.id) ? 'Remove stock alert' : 'Watch stock alert'}
+                className={`inline-flex h-12 items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition cursor-pointer ${
+                  isWatchingRestock?.(product.id)
+                    ? 'border-amber-400 bg-amber-500 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                {isWatchingRestock?.(product.id) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                {isWatchingRestock?.(product.id) ? 'Watching Stock' : 'Stock Alert'}
+              </button>
+            )}
+          </div>
+
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
+            <form onSubmit={handleCheckPincode} className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <MapPin className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                Delivery Check
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={pincode}
+                onChange={(e) => {
+                  setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                  setPinError('')
+                }}
+                placeholder="Enter 6-digit PIN"
+                aria-label="Enter delivery PIN code"
+                className="w-36 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <button
+                type="submit"
+                className="rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-600 dark:bg-blue-600 cursor-pointer"
+              >
+                Check
+              </button>
+            </form>
+            {pinError && (
+              <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">{pinError}</p>
+            )}
+            {deliveryInfo && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1 font-bold">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  PIN {checkedPin}: {deliveryInfo.days}
+                </span>
+                <span className="text-[11px] opacity-80">
+                  {deliveryInfo.zone} · {deliveryInfo.dispatch} (estimated dispatch schedule)
+                </span>
+              </div>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3">
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                Free Shipping ₹999+
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <RotateCcw className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                7-Day Replacement
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                1-Yr Brand Warranty
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
+      {/* Complete Your Setup — Complementary Live-Stock Accessories */}
+      {(() => {
+        const curSub = String(product.subcategoryName || '').toLowerCase()
+        const pairingMap = {
+          'phone cases & covers': ['Screen Protection', 'Charging', 'Power Banks', 'Audio'],
+          'screen protection': ['Phone Cases & Covers', 'Charging', 'Mobile Stands', 'Audio'],
+          charging: ['Power Banks', 'Phone Cases & Covers', 'SIM & Connectivity', 'Smart Office'],
+          'power banks': ['Charging', 'Mobile Stands', 'Photography', 'Audio'],
+          'mobile stands': ['Charging', 'Photography', 'Streaming', 'Audio'],
+          photography: ['Streaming', 'Mobile Stands', 'Power Banks', 'SIM & Connectivity'],
+          streaming: ['Photography', 'Mobile Stands', 'Audio', 'SIM & Connectivity'],
+          smartwatches: ['Smart Rings', 'Audio', 'Bluetooth Speakers', 'Smart Tracking'],
+          'fitness bands': ['Smartwatches', 'Smart Rings', 'Bluetooth Speakers', 'Audio'],
+          'smart rings': ['Smartwatches', 'Fitness Bands', 'Smart Tracking', 'Charging'],
+          'smart home': ['Smart Tracking', 'Smart Office', 'Bluetooth Speakers', 'Charging'],
+          'gaming gadgets': ['Screen Protection', 'Charging', 'Power Banks', 'Audio'],
+        }
+        const preferred = pairingMap[curSub] || ['Charging', 'Power Banks', 'Audio', 'Smart Tracking']
+        const pairings = preferred
+          .map((sub) =>
+            allProducts.find(
+              (p) =>
+                p.active !== false &&
+                Number(p.availableQuantity) > 0 &&
+                Number(p.id) !== Number(product.id) &&
+                String(p.subcategoryName || '').toLowerCase() === sub.toLowerCase()
+            )
+          )
+          .filter(Boolean)
+        if (pairings.length === 0) return null
+        return (
+          <section className="mt-12 border-t border-slate-200 pt-8 dark:border-slate-800">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Package className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                  Pair It With Live-Stock Essentials
+                </h2>
+              </div>
+              <Link
+                to="/products?category=Mobile%20Accessories"
+                className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                Browse Accessories →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {pairings.map((pair) => (
+                <ProductCard key={`pair-${pair.id}`} product={pair} />
+              ))}
+            </div>
+          </section>
+        )
+      })()}
+
       {/* Customer Reviews Section */}
       <section className="mt-14 border-t border-slate-200 pt-10 dark:border-slate-800">
-        <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Customer Reviews ({reviews.length})
-        </h2>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+            Customer Reviews ({reviews.length})
+          </h2>
+          {reviews.length > 0 && (
+            <div className="w-full max-w-xs space-y-1">
+              {ratingHistogram.map((row) => (
+                <div key={row.star} className="flex items-center gap-2 text-[11px]">
+                  <span className="w-7 font-semibold text-slate-600 dark:text-slate-300 tabular-nums">{row.star}★</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                    <div className="h-full rounded-full bg-amber-400" style={{ width: `${row.pct}%` }} />
+                  </div>
+                  <span className="w-8 text-right text-slate-400 tabular-nums">{row.count}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div className="mt-6 grid gap-8 lg:grid-cols-12">
           <div className="lg:col-span-5">
@@ -448,6 +801,46 @@ export default function ProductDetailPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {recentProducts.length > 0 && (
+        <section className="mt-14 border-t border-slate-200 pt-10 dark:border-slate-800">
+          <div className="mb-5 flex items-center gap-2">
+            <Clock className="h-5 w-5 text-slate-500 dark:text-slate-400" />
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+              Recently Viewed
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {recentProducts.map((rp) => (
+              <ProductCard key={`detail-recent-${rp.id}`} product={rp} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <div className="relative max-w-4xl w-full rounded-3xl bg-white p-6 dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              aria-label="Close zoom view"
+              className="absolute right-4 top-4 rounded-full bg-slate-100 p-2 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={getProductImage(product)}
+              onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
+              alt={product.name}
+              className="max-h-[75vh] w-full object-contain"
+            />
+          </div>
+        </div>
       )}
     </div>
   )

@@ -3,6 +3,19 @@
 server:
   port: 8070
 
+app:
+  billing:
+    seller-name: ${BILLING_SELLER_NAME:V DigitaL SpacE}
+    seller-gstin: ${BILLING_SELLER_GSTIN:}
+    seller-address: ${BILLING_SELLER_ADDRESS:}
+    seller-state: ${BILLING_SELLER_STATE:}
+    seller-state-code: ${BILLING_SELLER_STATE_CODE:}
+    seller-email: ${BILLING_SELLER_EMAIL:}
+    currency: ${BILLING_CURRENCY:INR}
+    default-gst-rate: ${BILLING_DEFAULT_GST_RATE:18.00}
+    tax-inclusive: ${BILLING_TAX_INCLUSIVE:true}
+    default-supply-type: ${BILLING_DEFAULT_SUPPLY_TYPE:INTRA_STATE}
+
 spring:
   jpa:
     hibernate:

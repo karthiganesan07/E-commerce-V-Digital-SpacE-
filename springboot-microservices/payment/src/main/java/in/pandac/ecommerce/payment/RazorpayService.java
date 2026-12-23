@@ -329,103 +329,117 @@ public class RazorpayService {
         String rzpRefundId = refundEntity.path("id").asText("");
 
         String eventKey = (headerEventId != null && !headerEventId.isBlank())
-                ? headerEventId.trim()
+                ? normalizeEventKey(headerEventId.trim())
                 : sha256Hex(event + "|" + rzpOrderId + "|" + rzpPaymentId + "|" + rzpRefundId + "|" + root.path("created_at").asText(""));
+        String safeEventType = event.isBlank() ? "unknown" : (event.length() <= 64 ? event : event.substring(0, 64));
 
         if (webhookEventRepository.existsById(eventKey)) {
-            log.info("Ignoring duplicate Razorpay webhook eventKey={} event={} rzpOrderId={}", eventKey, event, rzpOrderId);
+            log.info("Ignoring duplicate Razorpay webhook eventKey={} event={} rzpOrderId={}", eventKey, safeEventType, rzpOrderId);
+            return new WebhookAckResponse("duplicate_ignored", event, rzpOrderId);
+        }
+
+        // Validate amount/currency BEFORE claiming eventKey so rejected mismatches never burn the event ID
+        Optional<Payment> orderPaymentOpt = (!event.toLowerCase().startsWith("refund.") && !rzpOrderId.isBlank())
+                ? paymentRepository.findByRazorpayOrderId(rzpOrderId)
+                : Optional.empty();
+        if (orderPaymentOpt.isPresent()
+                && ("payment.captured".equalsIgnoreCase(event) || "order.paid".equalsIgnoreCase(event))) {
+            Payment payment = orderPaymentOpt.get();
+            long webhookPaise = paymentEntity.has("amount") ? paymentEntity.path("amount").asLong(-1L)
+                    : orderEntity.path("amount").asLong(-1L);
+            String webhookCurr = paymentEntity.path("currency").asText(orderEntity.path("currency").asText(CURRENCY_INR));
+            long expectedPaise = toPaise(normalizeAmount(payment.getAmount()));
+
+            if (webhookPaise != expectedPaise || !CURRENCY_INR.equalsIgnoreCase(webhookCurr)) {
+                log.warn("Rejected webhook due to amount/currency mismatch rzpOrderId={} expected={} got={}",
+                        rzpOrderId, expectedPaise, webhookPaise);
+                throw new BusinessException("Webhook payment amount or currency mismatch.");
+            }
+        }
+
+        // Claim eventKey atomically before executing side effects to prevent concurrent duplicate processing races
+        try {
+            webhookEventRepository.saveAndFlush(RazorpayWebhookEvent.builder()
+                    .eventKey(eventKey)
+                    .eventType(safeEventType)
+                    .razorpayOrderId(truncate(rzpOrderId, 128))
+                    .razorpayPaymentId(truncate(rzpPaymentId, 128))
+                    .processedAt(LocalDateTime.now())
+                    .build());
+        } catch (DataIntegrityViolationException ex) {
+            log.info("Ignoring concurrent duplicate Razorpay webhook eventKey={} event={}", eventKey, safeEventType);
             return new WebhookAckResponse("duplicate_ignored", event, rzpOrderId);
         }
 
         if (event.toLowerCase().startsWith("refund.")) {
             handleRefundWebhook(event, rzpPaymentId, rzpRefundId, refundEntity);
-        } else if (!rzpOrderId.isBlank()) {
-            Optional<Payment> opt = paymentRepository.findByRazorpayOrderId(rzpOrderId);
-            if (opt.isPresent()) {
-                Payment payment = opt.get();
-                if ("payment.captured".equalsIgnoreCase(event) || "order.paid".equalsIgnoreCase(event)) {
-                    long webhookPaise = paymentEntity.has("amount") ? paymentEntity.path("amount").asLong(-1L)
-                            : orderEntity.path("amount").asLong(-1L);
-                    String webhookCurr = paymentEntity.path("currency").asText(orderEntity.path("currency").asText(CURRENCY_INR));
-                    long expectedPaise = toPaise(normalizeAmount(payment.getAmount()));
-
-                    if (webhookPaise != expectedPaise || !CURRENCY_INR.equalsIgnoreCase(webhookCurr)) {
-                        log.warn("Rejected webhook due to amount/currency mismatch rzpOrderId={} expected={} got={}",
-                                rzpOrderId, expectedPaise, webhookPaise);
-                        throw new BusinessException("Webhook payment amount or currency mismatch.");
-                    }
-
-                    if (!PaymentService.SETTLED_STATUSES.contains(payment.getStatus())) {
-                        if (hasOtherSettledPayment(payment.getOrderId(), payment.getId())) {
-                            log.warn("Duplicate captured webhook ignored for already-paid orderId={} paymentId={} rzpPaymentId={}",
-                                    payment.getOrderId(), payment.getId(), rzpPaymentId);
-                        } else {
-                            if (!rzpPaymentId.isBlank()) {
-                                payment.setRazorpayPaymentId(rzpPaymentId);
-                                payment.setTransactionId(rzpPaymentId);
-                            }
-                            payment.setStatus(PaymentStatus.SUCCEEDED);
-                            payment.setFailureReason(null);
-                            Payment saved = paymentRepository.save(payment);
-                            orderClient.notifyPaymentResult(
-                                    saved.getOrderId(),
-                                    "SUCCEEDED",
-                                    saved.getId(),
-                                    "Confirmed via Razorpay webhook (" + event + ")"
-                            );
-                            publishNotificationQuietly(saved);
-                        }
-                    }
-                } else if ("payment.failed".equalsIgnoreCase(event)) {
-                    if (payment.getStatus() == PaymentStatus.PENDING) {
-                        String reason = buildFailureReason(
-                                paymentEntity.path("error_code").asText(null),
-                                paymentEntity.path("error_description").asText("Payment failed notification from Razorpay.")
-                        );
-                        if (!rzpPaymentId.isBlank() && paymentRepository.findByRazorpayPaymentId(rzpPaymentId).isEmpty()) {
+        } else if (orderPaymentOpt.isPresent()) {
+            Payment payment = orderPaymentOpt.get();
+            if ("payment.captured".equalsIgnoreCase(event) || "order.paid".equalsIgnoreCase(event)) {
+                if (!PaymentService.SETTLED_STATUSES.contains(payment.getStatus())) {
+                    if (hasOtherSettledPayment(payment.getOrderId(), payment.getId())) {
+                        log.warn("Duplicate captured webhook ignored for already-paid orderId={} paymentId={} rzpPaymentId={}",
+                                payment.getOrderId(), payment.getId(), rzpPaymentId);
+                    } else {
+                        if (!rzpPaymentId.isBlank()) {
                             payment.setRazorpayPaymentId(rzpPaymentId);
                             payment.setTransactionId(rzpPaymentId);
                         }
-                        payment.setStatus(PaymentStatus.FAILED);
-                        payment.setFailureReason(reason);
+                        payment.setStatus(PaymentStatus.SUCCEEDED);
+                        payment.setFailureReason(null);
                         Payment saved = paymentRepository.save(payment);
-                        if (!hasOtherSettledPayment(saved.getOrderId(), saved.getId())) {
-                            orderClient.notifyPaymentResult(saved.getOrderId(), "FAILED", saved.getId(), reason);
-                            publishNotificationQuietly(saved);
-                        } else {
-                            log.info("Out-of-order payment.failed webhook preserved on attempt paymentId={} without downgrading already-paid orderId={}",
-                                    saved.getId(), saved.getOrderId());
-                        }
+                        orderClient.notifyPaymentResult(
+                                saved.getOrderId(),
+                                "SUCCEEDED",
+                                saved.getId(),
+                                "Confirmed via Razorpay webhook (" + event + ")"
+                        );
+                        publishNotificationQuietly(saved);
+                    }
+                }
+            } else if ("payment.failed".equalsIgnoreCase(event)) {
+                if (payment.getStatus() == PaymentStatus.PENDING) {
+                    String reason = buildFailureReason(
+                            paymentEntity.path("error_code").asText(null),
+                            paymentEntity.path("error_description").asText("Payment failed notification from Razorpay.")
+                    );
+                    if (!rzpPaymentId.isBlank() && paymentRepository.findByRazorpayPaymentId(rzpPaymentId).isEmpty()) {
+                        payment.setRazorpayPaymentId(rzpPaymentId);
+                        payment.setTransactionId(rzpPaymentId);
+                    }
+                    payment.setStatus(PaymentStatus.FAILED);
+                    payment.setFailureReason(reason);
+                    Payment saved = paymentRepository.save(payment);
+                    if (!hasOtherSettledPayment(saved.getOrderId(), saved.getId())) {
+                        orderClient.notifyPaymentResult(saved.getOrderId(), "FAILED", saved.getId(), reason);
+                        publishNotificationQuietly(saved);
+                    } else {
+                        log.info("Out-of-order payment.failed webhook preserved on attempt paymentId={} without downgrading already-paid orderId={}",
+                                saved.getId(), saved.getOrderId());
                     }
                 }
             }
-        }
-
-        try {
-            webhookEventRepository.saveAndFlush(RazorpayWebhookEvent.builder()
-                    .eventKey(eventKey)
-                    .eventType(event.isBlank() ? "unknown" : event)
-                    .razorpayOrderId(rzpOrderId.isBlank() ? null : rzpOrderId)
-                    .razorpayPaymentId(rzpPaymentId.isBlank() ? null : rzpPaymentId)
-                    .processedAt(LocalDateTime.now())
-                    .build());
-        } catch (DataIntegrityViolationException ex) {
-            return new WebhookAckResponse("duplicate_ignored", event, rzpOrderId);
         }
 
         return new WebhookAckResponse("processed", event, rzpOrderId);
     }
 
     private void handleRefundWebhook(String event, String rzpPaymentId, String rzpRefundId, JsonNode refundEntity) {
-        if (rzpPaymentId == null || rzpPaymentId.isBlank()) {
-            return;
+        Optional<Payment> opt = Optional.empty();
+        if (rzpPaymentId != null && !rzpPaymentId.isBlank()) {
+            opt = paymentRepository.findByRazorpayPaymentId(rzpPaymentId.trim());
         }
-        Optional<Payment> opt = paymentRepository.findByRazorpayPaymentId(rzpPaymentId);
+        if (opt.isEmpty() && rzpRefundId != null && !rzpRefundId.isBlank()) {
+            opt = paymentRepository.findByRefundId(rzpRefundId.trim());
+        }
         if (opt.isEmpty()) {
+            log.info("No local payment matched Razorpay refund webhook event={} refundId={}", event, rzpRefundId);
             return;
         }
         Payment payment = opt.get();
+        // Never downgrade a refund that is already confirmed REFUNDED
         if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            log.info("Ignoring out-of-order refund webhook event={} for already-refunded paymentId={}", event, payment.getId());
             return;
         }
 
@@ -434,7 +448,7 @@ public class RazorpayService {
             payment.setRefundAmount(BigDecimal.valueOf(refundPaise).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
         }
         if (rzpRefundId != null && !rzpRefundId.isBlank()) {
-            payment.setRefundId(rzpRefundId);
+            payment.setRefundId(rzpRefundId.trim());
         }
         if (payment.getRefundInitiatedAt() == null) {
             payment.setRefundInitiatedAt(LocalDateTime.now());
@@ -455,13 +469,25 @@ public class RazorpayService {
             publishNotificationQuietly(saved);
         } else if ("refund.failed".equalsIgnoreCase(event)) {
             String err = refundEntity.path("error_description").asText("Refund failed on Razorpay.");
+            String truncated = err.length() > 500 ? err.substring(0, 500) : err;
+            if (payment.getStatus() == PaymentStatus.REFUND_FAILED
+                    && truncated.equals(payment.getRefundError())
+                    && (rzpRefundId == null || rzpRefundId.isBlank() || rzpRefundId.trim().equals(payment.getRefundId()))) {
+                return;
+            }
             payment.setStatus(PaymentStatus.REFUND_FAILED);
             payment.setRefundStatus("FAILED");
-            payment.setRefundError(err.length() > 500 ? err.substring(0, 500) : err);
+            payment.setRefundError(truncated);
             Payment saved = paymentRepository.save(payment);
-            orderClient.notifyPaymentResult(saved.getOrderId(), "REFUND_FAILED", saved.getId(), err);
+            orderClient.notifyPaymentResult(saved.getOrderId(), "REFUND_FAILED", saved.getId(), truncated);
             publishNotificationQuietly(saved);
         } else if ("refund.created".equalsIgnoreCase(event)) {
+            // Do not downgrade REFUND_PROCESSING or REFUND_FAILED on late/out-of-order refund.created events
+            if (payment.getStatus() != PaymentStatus.SUCCEEDED && payment.getStatus() != PaymentStatus.REFUND_PENDING) {
+                log.info("Ignoring out-of-order refund.created webhook for paymentId={} status={}",
+                        payment.getId(), payment.getStatus());
+                return;
+            }
             payment.setStatus(PaymentStatus.REFUND_PROCESSING);
             payment.setRefundStatus("PROCESSING");
             Payment saved = paymentRepository.save(payment);
@@ -571,9 +597,23 @@ public class RazorpayService {
 
     private void publishNotificationQuietly(Payment payment) {
         try {
+            boolean isRefund = payment.getStatus().name().startsWith("REFUND");
+            BigDecimal displayAmount = isRefund && payment.getRefundAmount() != null
+                    ? payment.getRefundAmount()
+                    : payment.getAmount();
+            String reason = payment.getStatus() == PaymentStatus.REFUND_FAILED
+                    ? payment.getRefundError()
+                    : payment.getFailureReason();
+            String txRef = isRefund && payment.getRefundId() != null && !payment.getRefundId().isBlank()
+                    ? payment.getRefundId()
+                    : payment.getTransactionId();
+            String refundDate = payment.getRefundedAt() != null
+                    ? payment.getRefundedAt().toString()
+                    : (isRefund ? LocalDateTime.now().toString() : null);
+
             notificationProducer.sendNotification(new PaymentNotificationRequest(
                     payment.getOrderReference(),
-                    payment.getAmount(),
+                    displayAmount,
                     payment.getPaymentMethod(),
                     "V DigitaL SpacE",
                     "Customer",
@@ -581,12 +621,23 @@ public class RazorpayService {
                     payment.getOrderId(),
                     payment.getCustomerId(),
                     payment.getStatus().name(),
-                    payment.getFailureReason(),
-                    payment.getTransactionId()
+                    reason,
+                    txRef,
+                    payment.getRefundId(),
+                    refundDate
             ));
         } catch (Exception ex) {
             log.warn("Failed publishing Razorpay notification orderRef={} err={}", payment.getOrderReference(), ex.getMessage());
         }
+    }
+
+    private String normalizeEventKey(String rawKey) {
+        return rawKey.length() <= 128 ? rawKey : sha256Hex(rawKey);
+    }
+
+    private String truncate(String val, int max) {
+        if (val == null || val.isBlank()) return null;
+        return val.length() <= max ? val : val.substring(0, max);
     }
 
     private String sha256Hex(String input) {

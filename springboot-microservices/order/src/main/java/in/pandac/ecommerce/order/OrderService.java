@@ -301,6 +301,9 @@ public class OrderService {
             } catch (Exception ignored) {
                 // Non-blocking customer fetch for confirmation event
             }
+            CustomerResponse eventCustomer = customer != null
+                    ? customer
+                    : new CustomerResponse(confirmed.getCustomerId(), null, null, null);
             List<PurchaseResponse> purchasedLines = lines.stream()
                     .map(l -> new PurchaseResponse(
                             l.getProductId(),
@@ -314,7 +317,7 @@ public class OrderService {
                     confirmed.getReference(),
                     confirmed.getTotalAmount(),
                     confirmed.getPaymentMethod(),
-                    customer,
+                    eventCustomer,
                     purchasedLines,
                     confirmed.getId()
             ));

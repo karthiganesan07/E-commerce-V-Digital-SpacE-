@@ -76,7 +76,7 @@ describe('Enterprise V5 Catalog helpers & UI', () => {
     expect(getEffectivePrice({ price: 50000, discountPrice: 55000 })).toBe(50000)
     expect(parseSpecifications('{"VRAM":"12GB GDDR6X","Empty":""}')).toEqual([['VRAM', '12GB GDDR6X']])
     expect(getCategoryImage('Graphics Cards (GPU)')).toBe('/images/gpus.svg')
-    expect(getCategoryImage('UnknownSub', 'Computers')).toBe('/images/computers.svg')
+    expect(getCategoryImage('UnknownSub', 'Computers')).toBe('/images/categories/computers.jpg')
   })
 
   it('renders discount badge, strikethrough list price, featured badge, and subcategory chip on ProductCard', () => {

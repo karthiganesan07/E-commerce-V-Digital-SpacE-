@@ -6,6 +6,8 @@ server:
 app:
   mail:
     enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:}
+    allow-local-test-domains: ${MAIL_ALLOW_LOCAL_TEST_DOMAINS:true}
 
 # Local Development Profile
 ---
@@ -43,6 +45,10 @@ spring:
           timeout: 3000
           writetimeout: 5000
 
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://localhost:8090/api/v1/customers}
+
 # Docker Profile
 ---
 spring:
@@ -78,6 +84,10 @@ spring:
           connectiontimeout: 5000
           timeout: 3000
           writetimeout: 5000
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
 
 # Kubernetes Profile
 ---
@@ -115,6 +125,10 @@ spring:
           timeout: 3000
           writetimeout: 5000
 
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+
 # Production Profile
 ---
 spring:
@@ -143,7 +157,7 @@ spring:
         fetch.min.bytes: 1
         fetch.max.wait.ms: 500
   mail:
-    host: ${MAIL_HOST:smtp.gmail.com}
+    host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
@@ -156,6 +170,10 @@ spring:
           connectiontimeout: ${MAIL_CONNECTION_TIMEOUT:5000}
           timeout: ${MAIL_TIMEOUT:3000}
           writetimeout: ${MAIL_WRITE_TIMEOUT:5000}
+
+application:
+  config:
+    customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
 
 # Common Management Configuration
 ---

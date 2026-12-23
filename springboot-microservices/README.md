@@ -3,18 +3,18 @@
 **V DigitaL SpacE** is an enterprise e-commerce platform built using Spring Boot microservices, React + Vite + Tailwind CSS, PostgreSQL, MongoDB, Apache Kafka, Razorpay Test Mode payments, and optional Gemini AI integration.
 
 ## Complete 7-Item Roadmap
-
+ 
 | # | Priority | Item | Scope Summary | Status |
 |---:|---|---|---|---|
 | **1** | **P0** | **Refund Reconciliation** | Reconcile Orders `#405` & `#406`, verify Razorpay Test Mode refund status, prevent duplicate refunds & double stock restoration, idempotent reconciliation | **Current Execution** (`#405` reconciled; `#406` blocked externally by Razorpay Test Mode) |
 | **2** | **P0** | **Security Hardening** | Gateway route lockdown, internal service auth (`X-Internal-Service-Token`), JWT/RBAC, rate limiting, CORS, Eureka/Actuator/Config hardening, secret protection | **Current Execution (Complete)** |
-| **3** | **P1** | **Invoice & Billing Module** | GST & PDF invoice generation, Credit Notes for refunds, customer history/download, admin access, DB migrations & tests | Planned — Not Implemented |
-| **4** | **P1** | **Refund Email + Webhooks** | Refund email template & confirmation emails, Notification Service integration, webhook delivery verification & retries *(dedicated `RAZORPAY_WEBHOOK_SECRET` fail-closed HMAC check pre-hardened in P0)* | Planned — Not Implemented |
+| **3** | **P1** | **Invoice & Billing Module** | GST & PDF invoice generation, Credit Notes for refunds, customer history/download, admin access, DB migrations & tests | **Complete** |
+| **4** | **P1** | **Refund Email + Webhooks** | Refund HTML email templates & customer email resolution, deduplicated notifications, fail-closed Razorpay webhook signature verification, idempotent & out-of-order-safe event processing, docs & tests | **Complete** |
 | **5** | **P1** | **Testing** | Full payment/refund Postman suite, browser E2E workflows, invoice/credit-note & admin workflows, full regression suite & report | Planned — Not Implemented |
 | **6** | **P2** | **Catalog & Cart** | Server-side product pagination, DB-backed persistent cart, session sync, checkout/stock validation & query optimization | Planned — Not Implemented |
 | **7** | **P3** | **Docker & Deployment** | Dockerfiles, Docker Compose env wiring, HTTPS, Redis where justified, health checks, deployment readiness & docs | Planned — Not Implemented |
 
-> Only **P0 Items 1 and 2** are executed in this phase. Items **3–7** remain planned and unimplemented.
+> Roadmap items **1–4** are implemented. Items **5–7** remain planned and unimplemented.
 
 > **Local Windows-First Scripts:** Run from workspace root using `scripts\setup-env.ps1`, `scripts\build-all.ps1`, `scripts\start-all.ps1 -WithFrontend`, `scripts\status.ps1`, `scripts\backup-db.ps1`, and `scripts\stop-all.ps1`. See `docs/BACKUP-AND-RECOVERY.md` for recovery procedures.
 
@@ -206,8 +206,66 @@ The services expose RESTful APIs accessible through the Gateway at `http://local
 
 The system uses Apache Kafka for asynchronous communication:
 
-- **Order Events** → Notification Service (order confirmations)
-- **Payment Events** → Notification Service (payment confirmations)
+- **Order Events** → Notification Service (order confirmations & order status updates)
+- **Payment & Refund Events** → Notification Service (payment confirmations, failures, refund processing, refund success & refund failure HTML emails with MongoDB deduplication)
+
+## Refund Emails & Razorpay Webhooks (P1 Item 4)
+
+### Required Environment Variables (`.env.local`)
+
+Never commit real secrets or SMTP passwords to Git.
+
+| Variable | Service | Default | Purpose |
+|---|---|---|---|
+| `RAZORPAY_WEBHOOK_SECRET` | `payment` | *(empty — fails closed)* | Dedicated HMAC-SHA256 webhook secret from Razorpay Dashboard (**never** reuses `RAZORPAY_KEY_SECRET`) |
+| `MAIL_ENABLED` | `notification` | `false` | Enables SMTP delivery; keep `false` unless using local MailDev/Mailpit or valid production SMTP |
+| `MAIL_HOST` | `notification` | `localhost` (local) / empty (`prod`) | SMTP server host (`localhost` for MailDev/Mailpit; required env var in `prod`) |
+| `MAIL_PORT` | `notification` | `1025` (local) / `587` (`prod`) | SMTP port (`1025` for MailDev/Mailpit, `587` for STARTTLS) |
+| `MAIL_USERNAME` | `notification` | *(empty)* | Required when `MAIL_SMTP_AUTH=true` |
+| `MAIL_PASSWORD` | `notification` | *(empty)* | Required when `MAIL_SMTP_AUTH=true` |
+| `MAIL_FROM` | `notification` | `no-reply@localhost` (local sink fallback) / **required in prod** | Verified sender address; external SMTP blocks `.local`/`.test`/`.invalid` sender or recipient domains |
+| `MAIL_ALLOW_LOCAL_TEST_DOMAINS` | `notification` | `true` | Allows `.test`/`.local` recipients **only** when `MAIL_HOST` is a local trap (`localhost`, `maildev`, `mailpit`); external SMTP always blocks non-routable domains |
+| `MAIL_SMTP_AUTH` | `notification` | `false` | Enable SMTP authentication (`true` in `prod`) |
+| `MAIL_SMTP_STARTTLS` | `notification` | `false` | Enable STARTTLS (`true` in `prod`) |
+| `CUSTOMER_SERVICE_URL` | `notification` | `http://localhost:8090/api/v1/customers` | Internal lookup to resolve the customer's registered email when webhook/refund events omit it |
+
+### Supported Razorpay Webhook Events
+
+Endpoint (via API Gateway): `POST /api/v1/payments/razorpay/webhook`
+Required header: `X-Razorpay-Signature` (HMAC-SHA256 of raw request body signed with `RAZORPAY_WEBHOOK_SECRET`)
+Optional header: `X-Razorpay-Event-Id` (persisted as `razorpay_webhook_event.event_key` for idempotency; falls back to SHA-256 of event metadata)
+
+| Event | Behavior |
+|---|---|
+| `payment.captured` / `order.paid` | Validates exact amount & INR currency before claiming event ID; marks payment `SUCCEEDED` & confirms order; ignores if order already has a settled payment |
+| `payment.failed` | Preserves failed attempt on `PENDING` payment row; never downgrades an already-paid order |
+| `refund.created` | Transitions only `SUCCEEDED` / `REFUND_PENDING` → `REFUND_PROCESSING`; ignores late/out-of-order events after `REFUND_FAILED` or `REFUNDED` |
+| `refund.processed` | Marks payment `REFUNDED`, restores inventory once via `order-service`, emits deduplicated `REFUNDED` in-app notification + HTML email |
+| `refund.failed` | Marks payment `REFUND_FAILED` (never downgrades `REFUNDED`), records error safely, emits deduplicated `REFUND_FAILED` notification + HTML email |
+
+### Razorpay Test Mode Webhook Setup
+
+1. Expose your local API Gateway (`http://localhost:8080`) using an HTTPS tunnel (e.g., ngrok or Cloudflare Tunnel) when testing live deliveries from Razorpay.
+2. In Razorpay Dashboard (**Test Mode** → **Settings → Webhooks → Add New Webhook**):
+   - **Webhook URL:** `https://<your-tunnel-domain>/api/v1/payments/razorpay/webhook`
+   - **Secret:** Generate a dedicated random webhook secret and store it as `RAZORPAY_WEBHOOK_SECRET` in `springboot-microservices/.env.local`.
+   - **Active Events:** Select `payment.captured`, `order.paid`, `payment.failed`, `refund.created`, `refund.processed`, and `refund.failed`.
+3. Restart `payment` so it picks up the new `RAZORPAY_WEBHOOK_SECRET`. If the secret is unset or invalid, the webhook endpoint fails closed with HTTP `401 Unauthorized`.
+
+### Local Email & Webhook Testing
+
+- **Local HTML Email Preview (MailDev or Mailpit):** Install/start **MailDev** (SMTP `1025`, Web UI `http://localhost:1080`) or **Mailpit** (SMTP `1025`, Web UI `http://localhost:8025`), set `MAIL_ENABLED=true`, `MAIL_HOST=localhost`, `MAIL_PORT=1025` in `.env.local` (or run `scripts\start-all.ps1 -WithFrontend -WithMailDev`), and restart `notification`. Leave `MAIL_ENABLED=false` when no local trap server is running so external relays never receive test addresses.
+- **Recipient & Sender Validation Guardrails:** `EmailAddressValidator` validates email syntax before any SMTP send and **blocks non-routable/test domains** (`.test`, `.local`, `.localhost`, `.invalid`, `.internal`, `example.*`) whenever delivering via an external SMTP host (preventing `DNS NXDOMAIN` bounces such as `vdigitalspace.test`). Production deployments must configure `MAIL_HOST`, `MAIL_USERNAME`/`MAIL_PASSWORD` (when `MAIL_SMTP_AUTH=true`), and a verified domain `MAIL_FROM` via environment variables.
+- **Local HMAC Webhook Check (PowerShell, Test Mode payload):**
+  ```powershell
+  $secret = "<your-local-webhook-secret>"
+  $payload = '{"event":"refund.processed","created_at":1700000000,"payload":{"refund":{"entity":{"id":"rfnd_test_local","payment_id":"pay_test_local","amount":9999,"currency":"INR","status":"processed"}}}}'
+  $hmac = [System.Security.Cryptography.HMACSHA256]::new([System.Text.Encoding]::UTF8.GetBytes($secret))
+  $sig = ([System.BitConverter]::ToString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($payload)))).Replace('-','').ToLower()
+  Invoke-WebRequest -Uri "http://localhost:8080/api/v1/payments/razorpay/webhook" -Method POST `
+    -ContentType "application/json" -Headers @{ "X-Razorpay-Signature" = $sig; "X-Razorpay-Event-Id" = "evt_local_test_1" } -Body $payload
+  ```
+  Re-sending the same `X-Razorpay-Event-Id` returns `{"status":"duplicate_ignored",...}` with zero duplicate order updates, stock restorations, or emails.
 
 ## Development
 

@@ -24,6 +24,7 @@ import {
   Trash2,
   RotateCcw,
   RefreshCw,
+  FileText,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useStore } from '../context/StoreContext'
@@ -34,6 +35,7 @@ const TABS = [
   { id: 'overview', label: 'Analytics & AI', icon: BarChart3 },
   { id: 'catalog', label: 'Products & Categories', icon: Package },
   { id: 'orders', label: 'Orders & Payments', icon: CreditCard },
+  { id: 'invoices', label: 'Invoices', icon: FileText },
   { id: 'coupons', label: 'Coupons', icon: Tag },
   { id: 'reviews', label: 'Reviews', icon: MessageSquare },
   { id: 'customers', label: 'Customers', icon: Users },
@@ -55,6 +57,10 @@ export default function AdminDashboardPage() {
   const [reviews, setReviews] = useState([])
   const [customers, setCustomers] = useState([])
   const [auditLogs, setAuditLogs] = useState([])
+  const [invoices, setInvoices] = useState([])
+  const [invoiceFilters, setInvoiceFilters] = useState({ orderId: '', invoiceNumber: '', customerId: '' })
+  const [invoicesLoading, setInvoicesLoading] = useState(false)
+  const [invoiceBusyId, setInvoiceBusyId] = useState(null)
 
   const [productForm, setProductForm] = useState({
     id: null,
@@ -75,6 +81,9 @@ export default function AdminDashboardPage() {
   const [genDescLoading, setGenDescLoading] = useState(false)
   const [catalogFilter, setCatalogFilter] = useState('')
   const [imageIssuesOnly, setImageIssuesOnly] = useState(false)
+  const [adminProdPage, setAdminProdPage] = useState(0)
+  const [stockQuickFilter, setStockQuickFilter] = useState('all')
+  const [adjustingStockId, setAdjustingStockId] = useState(null)
   const [failedImageLogs, setFailedImageLogs] = useState(() => getFailedImageLogs())
   const [probingImages, setProbingImages] = useState(false)
   const [catForm, setCatForm] = useState({ id: null, name: '', description: '', parentId: '' })
@@ -90,7 +99,7 @@ export default function AdminDashboardPage() {
   const loadTabData = useCallback(async () => {
     setLoading(true)
     try {
-      const [anal, sum, prod, cat, ord, pay, cpn, rev, cust, audit] = await Promise.all([
+      const [anal, sum, prod, cat, ord, pay, cpn, rev, cust, audit, inv] = await Promise.all([
         api.getAdminAnalytics().catch(() => null),
         api.aiAdminSummary().catch(() => null),
         api.getProducts({ includeInactive: true }).catch(() => []),
@@ -101,6 +110,7 @@ export default function AdminDashboardPage() {
         api.getAdminReviews().catch(() => []),
         api.getCustomers().catch(() => []),
         api.getAuditLogs().catch(() => []),
+        api.getAdminInvoices().catch(() => []),
       ])
       setAnalytics(anal)
       setAiSummary(sum)
@@ -118,6 +128,7 @@ export default function AdminDashboardPage() {
       setReviews(Array.isArray(rev) ? rev : [])
       setCustomers(Array.isArray(cust) ? cust : [])
       setAuditLogs(Array.isArray(audit) ? audit : [])
+      setInvoices(Array.isArray(inv) ? inv : [])
     } finally {
       setLoading(false)
     }
@@ -181,6 +192,38 @@ export default function AdminDashboardPage() {
       await Promise.all([loadTabData(), refreshProducts({ silent: true })])
     } catch (err) {
       notify(err.message || 'Product save failed', 'error')
+    }
+  }
+
+  async function handleQuickStockAdjust(p, delta) {
+    const nextQty = Math.max(0, Number(p.availableQuantity || 0) + delta)
+    setAdjustingStockId(p.id)
+    try {
+      const payload = {
+        sku: p.sku || undefined,
+        brand: p.brand || undefined,
+        name: p.name,
+        description: p.description || `${p.name} stock updated via Admin quick adjust.`,
+        price: Number(p.price),
+        discountPrice: p.discountPrice ? Number(p.discountPrice) : undefined,
+        availableQuantity: nextQty,
+        lowStockThreshold: Number(p.lowStockThreshold ?? 10),
+        categoryId: Number(p.categoryId),
+        subcategoryId: p.subcategoryId ? Number(p.subcategoryId) : undefined,
+        imageUrl: p.imageUrl || undefined,
+        specifications: p.specifications || undefined,
+        featured: Boolean(p.featured),
+        active: p.active !== false,
+      }
+      await api.updateProduct(p.id, payload)
+      await recordAdminAudit('QUICK_STOCK_ADJUST', 'PRODUCT', p.id, `${p.sku}: ${p.availableQuantity} -> ${nextQty}`)
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, availableQuantity: nextQty, lowStock: nextQty <= Number(x.lowStockThreshold ?? 10) } : x)))
+      refreshProducts({ silent: true })
+      notify(`Stock updated for ${p.sku}: ${nextQty} units`)
+    } catch (err) {
+      notify(err.message || 'Stock update failed', 'error')
+    } finally {
+      setAdjustingStockId(null)
     }
   }
 
@@ -377,6 +420,62 @@ export default function AdminDashboardPage() {
       notify(`Downloaded ${kind} CSV`)
     } catch (err) {
       notify(err.message || 'CSV export failed', 'error')
+    }
+  }
+
+  async function handleSearchInvoices(e, overrideFilters) {
+    if (e) e.preventDefault()
+    const filters = overrideFilters ?? invoiceFilters
+    setInvoicesLoading(true)
+    try {
+      const list = await api.getAdminInvoices({
+        orderId: filters.orderId.trim() || undefined,
+        invoiceNumber: filters.invoiceNumber.trim() || undefined,
+        customerId: filters.customerId.trim() || undefined,
+      })
+      setInvoices(Array.isArray(list) ? list : [])
+    } catch (err) {
+      notify(err.message || 'Failed to search invoices', 'error')
+    } finally {
+      setInvoicesLoading(false)
+    }
+  }
+
+  async function handleAdminGenerateOrDownloadInvoice(orderId) {
+    setInvoiceBusyId(`ord-${orderId}`)
+    try {
+      const inv = await api.generateInvoice(orderId)
+      await api.downloadInvoicePdf(inv.id, inv.invoiceNumber)
+      notify(`Downloaded GST Invoice ${inv.invoiceNumber}`)
+      await loadTabData()
+    } catch (err) {
+      notify(err.message || 'Invoice unavailable for this order', 'error')
+    } finally {
+      setInvoiceBusyId(null)
+    }
+  }
+
+  async function handleAdminDownloadInvoicePdf(inv) {
+    setInvoiceBusyId(`inv-${inv.id}`)
+    try {
+      await api.downloadInvoicePdf(inv.id, inv.invoiceNumber)
+      notify(`Downloaded ${inv.invoiceNumber}.pdf`)
+    } catch (err) {
+      notify(err.message || 'Invoice PDF download failed', 'error')
+    } finally {
+      setInvoiceBusyId(null)
+    }
+  }
+
+  async function handleAdminDownloadCreditNotePdf(cn) {
+    setInvoiceBusyId(`cn-${cn.id}`)
+    try {
+      await api.downloadCreditNotePdf(cn.id, cn.creditNoteNumber)
+      notify(`Downloaded ${cn.creditNoteNumber}.pdf`)
+    } catch (err) {
+      notify(err.message || 'Credit note PDF download failed', 'error')
+    } finally {
+      setInvoiceBusyId(null)
     }
   }
 
@@ -865,131 +964,267 @@ export default function AdminDashboardPage() {
                 </div>
               )
             })()}
+            {(() => {
+              const activeProds = products.filter((p) => p.active !== false)
+              const totalUnitsAll = activeProds.reduce((s, p) => s + Number(p.availableQuantity || 0), 0)
+              const lowCount = activeProds.filter((p) => Number(p.availableQuantity) > 0 && Number(p.availableQuantity) <= Number(p.lowStockThreshold ?? 10)).length
+              const oosCount = activeProds.filter((p) => Number(p.availableQuantity) <= 0).length
+              const invValue = activeProds.reduce((s, p) => s + getEffectivePrice(p) * Number(p.availableQuantity || 0), 0)
+              const unitsByCat = {}
+              activeProds.forEach((p) => {
+                const c = p.categoryName || 'Other'
+                unitsByCat[c] = (unitsByCat[c] || 0) + Number(p.availableQuantity || 0)
+              })
+              const topCatBars = Object.entries(unitsByCat).sort((a, b) => b[1] - a[1]).slice(0, 6)
+              const maxBarUnits = topCatBars[0]?.[1] || 1
+              return (
+                <div className="border-b border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Active SKUs</p>
+                      <p className="mt-1 font-display text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">{activeProds.length}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Total Units</p>
+                      <p className="mt-1 font-display text-lg font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">{totalUnitsAll.toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+                      <p className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Low Stock</p>
+                      <p className="mt-1 font-display text-lg font-extrabold text-amber-800 dark:text-amber-200 tabular-nums">{lowCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
+                      <p className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300">Out of Stock</p>
+                      <p className="mt-1 font-display text-lg font-extrabold text-rose-800 dark:text-rose-200 tabular-nums">{oosCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 dark:border-blue-900/50 dark:bg-blue-950/30 col-span-2 lg:col-span-1">
+                      <p className="text-[10px] font-bold uppercase text-blue-700 dark:text-blue-300">Est. Stock Value</p>
+                      <p className="mt-1 font-display text-base font-extrabold text-blue-900 dark:text-blue-200 tabular-nums truncate">{formatCurrency(invValue)}</p>
+                    </div>
+                  </div>
+                  {topCatBars.length > 0 && (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {topCatBars.map(([catName, units]) => (
+                        <div key={catName} className="rounded-lg bg-white px-3 py-2 text-[11px] dark:bg-slate-900">
+                          <div className="flex justify-between font-semibold text-slate-700 dark:text-slate-300">
+                            <span className="truncate pr-2">{catName}</span>
+                            <span className="tabular-nums text-slate-500">{units.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                            <div className="h-full rounded-full bg-blue-600 dark:bg-blue-400" style={{ width: `${Math.round((units / maxBarUnits) * 100)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Catalog Inventory ({products.length} total SKUs)
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Catalog Inventory ({products.length} total SKUs)
+                </span>
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'low', label: 'Low Stock' },
+                  { id: 'oos', label: 'Out of Stock' },
+                  { id: 'vds', label: 'New V7 (VDS-*)' },
+                  { id: 'featured', label: 'Featured' },
+                ].map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setStockQuickFilter(chip.id)
+                      setAdminProdPage(0)
+                    }}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      stockQuickFilter === chip.id
+                        ? 'bg-slate-900 text-white dark:bg-blue-600'
+                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 placeholder="Filter products by name, brand, SKU, or category..."
                 value={catalogFilter}
-                onChange={(e) => setCatalogFilter(e.target.value)}
+                onChange={(e) => {
+                  setCatalogFilter(e.target.value)
+                  setAdminProdPage(0)
+                }}
                 className="w-full max-w-xs rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
-            <table className="w-full min-w-[640px] text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-                <tr>
-                  <th className="px-4 py-3">Image</th>
-                  <th className="px-4 py-3">SKU / Brand / Name</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Price</th>
-                  <th className="px-4 py-3">Stock</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {(() => {
-                  const issueIds = summarizeImageQa(products, failedImageLogs).issueIds
-                  return products
-                    .filter((p) => {
-                      if (imageIssuesOnly && !issueIds.has(p.id)) return false
-                      const q = catalogFilter.trim().toLowerCase()
-                      if (!q) return true
-                      return (
-                        p.name?.toLowerCase().includes(q) ||
-                        p.brand?.toLowerCase().includes(q) ||
-                        p.sku?.toLowerCase().includes(q) ||
-                        p.categoryName?.toLowerCase().includes(q) ||
-                        p.subcategoryName?.toLowerCase().includes(q)
-                      )
-                    })
-                    .map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-2">
-                        <div className="h-10 w-14 overflow-hidden rounded-lg border border-slate-200 bg-[#F4F5F7] p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                          <img
-                            src={getProductImage(p)}
-                            onError={(e) => {
-                              handleProductImageError(e, p, (item) => getCategoryImage(item.subcategoryName || item.categoryName, item.categoryName))
-                              setFailedImageLogs(getFailedImageLogs())
-                            }}
-                            alt={p.name}
-                            className="h-full w-full object-contain"
-                          />
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                      <span className="font-mono text-[11px] text-slate-400">
-                        {p.sku}{p.brand ? ` · ${p.brand}` : ''}
-                      </span>
-                      <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                        <span>{p.name}</span>
-                        {p.featured && (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                            FEATURED
+            {(() => {
+              const ADMIN_PAGE_SIZE = 50
+              const issueIds = summarizeImageQa(products, failedImageLogs).issueIds
+              const filteredProds = products.filter((p) => {
+                if (imageIssuesOnly && !issueIds.has(p.id)) return false
+                if (stockQuickFilter === 'low' && !(Number(p.availableQuantity) > 0 && Number(p.availableQuantity) <= Number(p.lowStockThreshold ?? 10))) return false
+                if (stockQuickFilter === 'oos' && Number(p.availableQuantity) > 0) return false
+                if (stockQuickFilter === 'vds' && !String(p.sku || '').toUpperCase().startsWith('VDS-')) return false
+                if (stockQuickFilter === 'featured' && !p.featured) return false
+                const q = catalogFilter.trim().toLowerCase()
+                if (!q) return true
+                return (
+                  p.name?.toLowerCase().includes(q) ||
+                  p.brand?.toLowerCase().includes(q) ||
+                  p.sku?.toLowerCase().includes(q) ||
+                  p.categoryName?.toLowerCase().includes(q) ||
+                  p.subcategoryName?.toLowerCase().includes(q)
+                )
+              })
+              const totalAdminPages = Math.max(1, Math.ceil(filteredProds.length / ADMIN_PAGE_SIZE))
+              const safePage = Math.min(adminProdPage, totalAdminPages - 1)
+              const pagedProds = filteredProds.slice(safePage * ADMIN_PAGE_SIZE, (safePage + 1) * ADMIN_PAGE_SIZE)
+              return (
+                <>
+                  <table className="w-full min-w-[640px] text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                      <tr>
+                        <th className="px-4 py-3">Image</th>
+                        <th className="px-4 py-3">SKU / Brand / Name</th>
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-4 py-3">Price</th>
+                        <th className="px-4 py-3">Stock</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {pagedProds.map((p) => (
+                        <tr key={p.id}>
+                          <td className="px-4 py-2">
+                            <div className="h-10 w-14 overflow-hidden rounded-lg border border-slate-200 bg-[#F4F5F7] p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                              <img
+                                src={getProductImage(p)}
+                                onError={(e) => {
+                                  handleProductImageError(e, p, (item) => getCategoryImage(item.subcategoryName || item.categoryName, item.categoryName))
+                                  setFailedImageLogs(getFailedImageLogs())
+                                }}
+                                alt={p.name}
+                                className="h-full w-full object-contain"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {p.sku}{p.brand ? ` · ${p.brand}` : ''}
                           </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {p.categoryName}
-                      {p.subcategoryName ? <span className="text-slate-400"> › {p.subcategoryName}</span> : ''}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums font-semibold">
-                      {formatCurrency(getEffectivePrice(p))}
-                      {getEffectivePrice(p) < Number(p.price) && (
-                        <div className="text-[11px] font-normal text-slate-400 line-through">
-                          {formatCurrency(p.price)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {p.availableQuantity} {p.lowStock && <span className="text-amber-600 font-bold">(LOW)</span>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${p.active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-500'}`}>
-                        {p.active ? 'ACTIVE' : 'INACTIVE'}
+                          <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                            <span>{p.name}</span>
+                            {p.featured && (
+                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                FEATURED
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          {p.categoryName}
+                          {p.subcategoryName ? <span className="text-slate-400"> › {p.subcategoryName}</span> : ''}
+                        </td>
+                        <td className="px-4 py-3 tabular-nums font-semibold">
+                          {formatCurrency(getEffectivePrice(p))}
+                          {getEffectivePrice(p) < Number(p.price) && (
+                            <div className="text-[11px] font-normal text-slate-400 line-through">
+                              {formatCurrency(p.price)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {p.availableQuantity} {p.lowStock && <span className="text-amber-600 font-bold">(LOW)</span>}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1">
+                            {[-1, 5, 10].map((d) => (
+                              <button
+                                key={d}
+                                type="button"
+                                disabled={adjustingStockId === p.id || (d < 0 && Number(p.availableQuantity) <= 0)}
+                                onClick={() => handleQuickStockAdjust(p, d)}
+                                aria-label={`Adjust stock for ${p.sku} by ${d > 0 ? `+${d}` : d}`}
+                                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:border-blue-400 hover:text-blue-600 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                              >
+                                {d > 0 ? `+${d}` : d}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${p.active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-500'}`}>
+                            {p.active ? 'ACTIVE' : 'INACTIVE'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right space-x-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm({
+                                id: p.id,
+                                sku: p.sku || '',
+                                brand: p.brand || '',
+                                name: p.name,
+                                description: p.description,
+                                price: String(p.price),
+                                discountPrice: p.discountPrice ? String(p.discountPrice) : '',
+                                availableQuantity: String(p.availableQuantity),
+                                lowStockThreshold: String(p.lowStockThreshold ?? 10),
+                                categoryId: String(p.categoryId || ''),
+                                subcategoryId: String(p.subcategoryId || ''),
+                                imageUrl: p.imageUrl || '',
+                                specifications: p.specifications || '',
+                                featured: Boolean(p.featured),
+                              })
+                            }
+                            className="font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleProductActive(p)}
+                            className="font-semibold text-slate-600 hover:text-rose-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            {p.active ? <Trash2 className="inline h-3.5 w-3.5" /> : <RotateCcw className="inline h-3.5 w-3.5" />}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    </tbody>
+                  </table>
+                  {filteredProds.length > ADMIN_PAGE_SIZE && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-xs dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Showing {safePage * ADMIN_PAGE_SIZE + 1}–{Math.min((safePage + 1) * ADMIN_PAGE_SIZE, filteredProds.length)} of {filteredProds.length} SKUs (Page {safePage + 1} of {totalAdminPages})
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProductForm({
-                            id: p.id,
-                            sku: p.sku || '',
-                            brand: p.brand || '',
-                            name: p.name,
-                            description: p.description,
-                            price: String(p.price),
-                            discountPrice: p.discountPrice ? String(p.discountPrice) : '',
-                            availableQuantity: String(p.availableQuantity),
-                            lowStockThreshold: String(p.lowStockThreshold ?? 10),
-                            categoryId: String(p.categoryId || ''),
-                            subcategoryId: String(p.subcategoryId || ''),
-                            imageUrl: p.imageUrl || '',
-                            specifications: p.specifications || '',
-                            featured: Boolean(p.featured),
-                          })
-                        }
-                        className="font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductActive(p)}
-                        className="font-semibold text-slate-600 hover:text-rose-600 dark:text-slate-300 cursor-pointer"
-                      >
-                        {p.active ? <Trash2 className="inline h-3.5 w-3.5" /> : <RotateCcw className="inline h-3.5 w-3.5" />}
-                      </button>
-                    </td>
-                  </tr>
-                ))})()}
-              </tbody>
-            </table>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={safePage === 0}
+                          onClick={() => setAdminProdPage(Math.max(0, safePage - 1))}
+                          className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 dark:border-slate-700 cursor-pointer"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={safePage >= totalAdminPages - 1}
+                          onClick={() => setAdminProdPage(Math.min(totalAdminPages - 1, safePage + 1))}
+                          className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 dark:border-slate-700 cursor-pointer"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
+            })()}
           </div>
         </div>
       )}
@@ -1073,6 +1308,17 @@ export default function AdminDashboardPage() {
                             Deliver
                           </button>
                         )}
+                        {(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(o.status) ||
+                          (o.status === 'CANCELLED' && o.refundStatus === 'REFUNDED' && o.refundId)) && (
+                          <button
+                            type="button"
+                            disabled={invoiceBusyId === `ord-${o.id}`}
+                            onClick={() => handleAdminGenerateOrDownloadInvoice(o.id)}
+                            className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
+                          >
+                            {invoiceBusyId === `ord-${o.id}` ? 'PDF...' : 'Invoice'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -1143,6 +1389,140 @@ export default function AdminDashboardPage() {
                     </tr>
                   )
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'invoices' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleSearchInvoices}
+            className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5 sm:p-5 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <input
+              type="text"
+              placeholder="Order ID (e.g. 406)"
+              value={invoiceFilters.orderId}
+              onChange={(e) => setInvoiceFilters((f) => ({ ...f, orderId: e.target.value }))}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              type="text"
+              placeholder="Invoice No. (e.g. VDS-INV-...)"
+              value={invoiceFilters.invoiceNumber}
+              onChange={(e) => setInvoiceFilters((f) => ({ ...f, invoiceNumber: e.target.value }))}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              type="text"
+              placeholder="Customer ID"
+              value={invoiceFilters.customerId}
+              onChange={(e) => setInvoiceFilters((f) => ({ ...f, customerId: e.target.value }))}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={invoicesLoading}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer"
+            >
+              {invoicesLoading ? 'Searching...' : 'Lookup Invoices'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cleared = { orderId: '', invoiceNumber: '', customerId: '' }
+                setInvoiceFilters(cleared)
+                handleSearchInvoices(null, cleared)
+              }}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              Reset
+            </button>
+          </form>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="border-b border-slate-100 px-5 py-3.5 font-display text-sm font-bold dark:border-slate-800 dark:text-white">
+              GST Invoices &amp; Credit Notes ({invoices.length})
+            </h2>
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                <tr>
+                  <th className="px-4 py-3">Invoice</th>
+                  <th className="px-4 py-3">Order</th>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Tax Breakdown</th>
+                  <th className="px-4 py-3">Total</th>
+                  <th className="px-4 py-3">Credit Notes</th>
+                  <th className="px-4 py-3 text-right">PDF</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {invoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                      No invoices match the current filter. Generate an invoice from the Orders tab or customer account.
+                    </td>
+                  </tr>
+                ) : (
+                  invoices.map((inv) => (
+                    <tr key={inv.id}>
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-bold text-slate-900 dark:text-white">{inv.invoiceNumber}</div>
+                        <div className="text-[11px] text-slate-400">{formatDateTime(inv.invoiceDate)}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold">{inv.orderReference}</div>
+                        <div className="text-[11px] text-slate-400">#{inv.orderId}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold">{inv.customerName || 'Customer'}</div>
+                        <div className="font-mono text-[10px] text-slate-400">{inv.customerId}</div>
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        <div>Taxable: {formatCurrency(inv.taxableAmount)}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {inv.supplyType === 'INTER_STATE'
+                            ? `IGST: ${formatCurrency(inv.igstAmount)}`
+                            : `CGST ${formatCurrency(inv.cgstAmount)} / SGST ${formatCurrency(inv.sgstAmount)}`}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-bold tabular-nums">{formatCurrency(inv.grandTotal)}</td>
+                      <td className="px-4 py-3">
+                        {Array.isArray(inv.creditNotes) && inv.creditNotes.length > 0 ? (
+                          <div className="space-y-1">
+                            {inv.creditNotes.map((cn) => (
+                              <button
+                                key={cn.id}
+                                type="button"
+                                disabled={invoiceBusyId === `cn-${cn.id}`}
+                                onClick={() => handleAdminDownloadCreditNotePdf(cn)}
+                                className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono text-[10px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              >
+                                <Download className="h-3 w-3" />
+                                {cn.creditNoteNumber}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={invoiceBusyId === `inv-${inv.id}`}
+                          onClick={() => handleAdminDownloadInvoicePdf(inv)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          {invoiceBusyId === `inv-${inv.id}` ? 'PDF...' : 'PDF'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

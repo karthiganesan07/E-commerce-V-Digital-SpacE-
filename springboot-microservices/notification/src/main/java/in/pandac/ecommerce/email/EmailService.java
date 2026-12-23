@@ -1,5 +1,6 @@
 package in.pandac.ecommerce.email;
 
+import in.pandac.ecommerce.email.EmailAddressValidator.DeliveryValidationResult;
 import in.pandac.ecommerce.kafka.order.Product;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -7,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -32,8 +34,23 @@ public class EmailService {
     @Value("${app.mail.enabled:false}")
     private boolean mailEnabled;
 
-    @Value("${app.mail.from:noreply@deskforge.local}")
+    @Value("${app.mail.from:}")
     private String fromAddress;
+
+    @Value("${app.mail.allow-local-test-domains:true}")
+    private boolean allowLocalTestDomains;
+
+    @Value("${spring.mail.host:}")
+    private String mailHost;
+
+    @Value("${spring.mail.username:}")
+    private String mailUsername;
+
+    @Value("${spring.mail.password:}")
+    private String mailPassword;
+
+    @Value("${spring.mail.properties.mail.smtp.auth:false}")
+    private boolean smtpAuthEnabled;
 
     @Async
     public void sendPaymentSuccessEmail(
@@ -75,6 +92,85 @@ public class EmailService {
                 EmailTemplates.PAYMENT_FAILED.getTemplate(),
                 variables
         );
+    }
+
+    @Async
+    public void sendRefundSuccessEmail(
+            String destinationEmail,
+            String customerName,
+            Integer orderId,
+            String orderReference,
+            BigDecimal refundAmount,
+            String refundStatus,
+            String refundReferenceId,
+            String refundDate,
+            String reason
+    ) {
+        Map<String, Object> variables = buildRefundVariables(
+                customerName, orderId, orderReference, refundAmount,
+                refundStatus != null ? refundStatus : "REFUNDED",
+                refundReferenceId, refundDate, reason
+        );
+        sendHtmlEmail(
+                destinationEmail,
+                EmailTemplates.REFUND_PROCESSED.getSubject() + " (" + orderReference + ")",
+                EmailTemplates.REFUND_PROCESSED.getTemplate(),
+                variables
+        );
+    }
+
+    @Async
+    public void sendRefundFailureEmail(
+            String destinationEmail,
+            String customerName,
+            Integer orderId,
+            String orderReference,
+            BigDecimal refundAmount,
+            String refundStatus,
+            String refundReferenceId,
+            String refundDate,
+            String reason
+    ) {
+        Map<String, Object> variables = buildRefundVariables(
+                customerName, orderId, orderReference, refundAmount,
+                refundStatus != null ? refundStatus : "REFUND_FAILED",
+                refundReferenceId, refundDate,
+                reason != null && !reason.isBlank() ? reason : "Refund could not be processed by the payment gateway."
+        );
+        sendHtmlEmail(
+                destinationEmail,
+                EmailTemplates.REFUND_FAILED.getSubject() + " (" + orderReference + ")",
+                EmailTemplates.REFUND_FAILED.getTemplate(),
+                variables
+        );
+    }
+
+    public String renderTemplate(String templateName, Map<String, Object> variables) {
+        Context context = new Context();
+        context.setVariables(variables);
+        return templateEngine.process(templateName, context);
+    }
+
+    private Map<String, Object> buildRefundVariables(
+            String customerName,
+            Integer orderId,
+            String orderReference,
+            BigDecimal refundAmount,
+            String refundStatus,
+            String refundReferenceId,
+            String refundDate,
+            String reason
+    ) {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("customerName", customerName != null && !customerName.isBlank() ? customerName : "Customer");
+        variables.put("orderId", orderId);
+        variables.put("orderReference", orderReference != null ? orderReference : "N/A");
+        variables.put("refundAmount", refundAmount != null ? refundAmount : BigDecimal.ZERO);
+        variables.put("refundStatus", refundStatus);
+        variables.put("refundReferenceId", refundReferenceId != null && !refundReferenceId.isBlank() ? refundReferenceId : "N/A");
+        variables.put("refundDate", refundDate != null && !refundDate.isBlank() ? refundDate : "N/A");
+        variables.put("reason", reason);
+        return variables;
     }
 
     @Async
@@ -130,16 +226,33 @@ public class EmailService {
             Map<String, Object> variables
     ) {
         if (!mailEnabled) {
-            log.info("Email delivery disabled (MAIL_ENABLED=false); skipping template={} orderRef={}",
-                    templateName, variables.get("orderReference"));
+            log.info("Email delivery disabled (MAIL_ENABLED=false); skipping template={} orderRef={} status={}",
+                    templateName, variables.get("orderReference"), variables.get("refundStatus"));
             return;
         }
-        if (destinationEmail == null || destinationEmail.isBlank()) {
+
+        DeliveryValidationResult validation = EmailAddressValidator.validateForDelivery(
+                destinationEmail,
+                mailHost,
+                fromAddress,
+                smtpAuthEnabled,
+                mailUsername,
+                mailPassword,
+                allowLocalTestDomains
+        );
+        if (!validation.allowed()) {
+            log.warn("Skipped email delivery template={} orderRef={} recipient={} reason={}",
+                    templateName,
+                    variables.get("orderReference"),
+                    EmailAddressValidator.maskForLog(destinationEmail),
+                    validation.rejectReason());
             return;
         }
+
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
-            log.warn("JavaMailSender bean unavailable; skipping template={}", templateName);
+            log.warn("JavaMailSender bean unavailable (check MAIL_HOST/spring.mail configuration); skipping template={} orderRef={}",
+                    templateName, variables.get("orderReference"));
             return;
         }
 
@@ -147,19 +260,30 @@ public class EmailService {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(
                     mimeMessage, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, UTF_8.name());
-            helper.setFrom(fromAddress);
-            helper.setTo(destinationEmail);
+            helper.setFrom(validation.effectiveFrom());
+            helper.setTo(validation.normalizedRecipient());
             helper.setSubject(subject);
 
-            Context context = new Context();
-            context.setVariables(variables);
-            String html = templateEngine.process(templateName, context);
+            String html = renderTemplate(templateName, variables);
             helper.setText(html, true);
 
             mailSender.send(mimeMessage);
-            log.info("Email sent via MailDev/SMTP template={} to={}", templateName, destinationEmail);
+            log.info("Email dispatched via {} template={} orderRef={}",
+                    validation.localSink() ? "local SMTP sink" : "external SMTP",
+                    templateName,
+                    variables.get("orderReference"));
         } catch (MessagingException ex) {
-            log.warn("Failed to send email template={} to={} err={}", templateName, destinationEmail, ex.getMessage());
+            log.warn("Failed to build email template={} orderRef={} err={}",
+                    templateName, variables.get("orderReference"), ex.getMessage());
+        } catch (MailException ex) {
+            log.warn("SMTP delivery failed template={} orderRef={} recipient={} err={}",
+                    templateName,
+                    variables.get("orderReference"),
+                    EmailAddressValidator.maskForLog(validation.normalizedRecipient()),
+                    ex.getClass().getSimpleName());
+        } catch (Exception ex) {
+            log.warn("Unexpected email dispatch error template={} orderRef={} err={}",
+                    templateName, variables.get("orderReference"), ex.getClass().getSimpleName());
         }
     }
 }

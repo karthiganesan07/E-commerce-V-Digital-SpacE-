@@ -8,7 +8,7 @@
 <div style="max-width: 600px; margin: 0 auto; padding: 20px; background: #fff; border-radius: 8px;">
     <h1 style="color: #b91c1c;">Payment Failed</h1>
     <p>Dear <span th:text="${customerName}">Customer</span>,</p>
-    <p>Your payment of $<span th:text="${amount}">0.00</span> for order <strong th:text="${orderReference}">ORD</strong> could not be processed.</p>
+    <p>Your payment of <span th:text="'INR ' + ${amount}">INR 0.00</span> for order <strong th:text="${orderReference}">ORD</strong> could not be processed.</p>
     <p>Reason: <span th:text="${reason}">Payment declined</span></p>
     <p>Any reserved inventory has been released automatically. You may retry checkout from your V DigitaL SpacE account.</p>
 </div>

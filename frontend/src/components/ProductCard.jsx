@@ -1,20 +1,30 @@
 import { Link } from 'react-router-dom'
-import { Plus, ArrowUpRight, Heart, Star } from 'lucide-react'
-import { formatCurrency, getCategoryImage, getDiscountPercent, getEffectivePrice, getProductImage, getStockMeta } from '../lib/constants'
+import { Plus, ArrowUpRight, Heart, Star, Eye, Scale } from 'lucide-react'
+import { formatCurrency, getCategoryImage, getDiscountPercent, getEffectivePrice, getProductImage, getStockMeta, parseSpecifications } from '../lib/constants'
 import { handleProductImageError } from '../lib/imageMonitor'
 import { useStore } from '../context/StoreContext'
 
 export default function ProductCard({ product }) {
-  const { addToCart, toggleWishlist, isWishlisted } = useStore()
+  const store = useStore()
+  const { addToCart, toggleWishlist, isWishlisted } = store
+  const openQuickView = store.openQuickView
+  const toggleCompare = store.toggleCompare
+  const isCompared = store.isCompared
+
   const stock = getStockMeta(product.availableQuantity, product.lowStockThreshold)
   const outOfStock = Number(product.availableQuantity) <= 0
   const imageSrc = getProductImage(product)
   const wishlisted = isWishlisted(product.id)
+  const compared = typeof isCompared === 'function' ? isCompared(product.id) : false
+  const quickSpecs = parseSpecifications(product.specifications)
+    .filter(([k]) => /^(capacity|power output|max wattage|output power|acoustic power|bluetooth version|hardness|display|display type|device model)$/i.test(k))
+    .slice(0, 2)
+    .map(([, v]) => (v.length > 26 ? `${v.slice(0, 24)}…` : v))
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_12px_32px_-16px_rgba(15,23,42,0.18)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700">
-      <div className="relative aspect-[4/3] overflow-hidden bg-[#F4F5F7] dark:bg-slate-800/70">
-        <Link to={`/products/${product.id}`} className="block h-full w-full p-2">
+    <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white studio-surface transition-all duration-200 hover:-translate-y-1 hover:border-blue-300/90 hover:shadow-[0_20px_44px_-18px_rgba(37,99,235,0.24)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/60">
+      <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-b from-[#F8F9FB] to-[#EEF0F4] dark:from-slate-800/80 dark:to-slate-900/80">
+        <Link to={`/products/${product.id}`} className="block h-full w-full p-2.5">
           <img
             src={imageSrc}
             onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
@@ -23,31 +33,64 @@ export default function ProductCard({ product }) {
             className="h-full w-full object-contain transition duration-500 ease-out group-hover:scale-105"
           />
         </Link>
-        <span className="absolute left-3 top-3 rounded-full border border-slate-200/60 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-700 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200">
+
+        <span className="absolute left-3 top-3 rounded-full border border-slate-200/70 bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-700 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200">
           {product.categoryName}
         </span>
+
         {getDiscountPercent(product) > 0 && (
-          <span className="absolute left-3 bottom-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
+          <span className="absolute left-3 bottom-3 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
             -{getDiscountPercent(product)}% OFF
           </span>
         )}
         {product.featured && (
-          <span className="absolute right-3 bottom-3 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+          <span className="absolute right-3 bottom-3 rounded-full bg-amber-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
             Featured
           </span>
         )}
-        <button
-          type="button"
-          onClick={() => toggleWishlist(product.id)}
-          aria-label={wishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
-          className={`absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition cursor-pointer ${
-            wishlisted
-              ? 'border-rose-200 bg-rose-500 text-white'
-              : 'border-slate-200/70 bg-white/90 text-slate-600 hover:text-rose-500 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300'
-          }`}
-        >
-          <Heart className={`h-3.5 w-3.5 ${wishlisted ? 'fill-current' : ''}`} />
-        </button>
+
+        <div className="absolute right-3 top-3 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => toggleWishlist(product.id)}
+            aria-label={wishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition cursor-pointer ${
+              wishlisted
+                ? 'border-rose-200 bg-rose-500 text-white'
+                : 'border-slate-200/80 bg-white/95 text-slate-600 hover:text-rose-500 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300'
+            }`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${wishlisted ? 'fill-current' : ''}`} />
+          </button>
+
+          {typeof openQuickView === 'function' && (
+            <button
+              type="button"
+              onClick={() => openQuickView(product)}
+              aria-label={`Quick view ${product.name}`}
+              title="Quick View"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200/80 bg-white/95 text-slate-600 backdrop-blur-sm transition hover:border-blue-300 hover:text-blue-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300 cursor-pointer"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {typeof toggleCompare === 'function' && (
+            <button
+              type="button"
+              onClick={() => toggleCompare(product)}
+              aria-label={compared ? `Remove ${product.name} from compare` : `Compare ${product.name}`}
+              title={compared ? 'In Compare Tray' : 'Compare Specs'}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition cursor-pointer ${
+                compared
+                  ? 'border-blue-500 bg-blue-600 text-white'
+                  : 'border-slate-200/80 bg-white/95 text-slate-600 hover:border-blue-300 hover:text-blue-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300'
+              }`}
+            >
+              <Scale className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col p-4">
@@ -71,7 +114,7 @@ export default function ProductCard({ product }) {
           {product.description}
         </p>
 
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <div className="mt-3 mb-3 flex flex-wrap items-center gap-1.5">
           {product.brand && (
             <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               {product.brand}
@@ -82,6 +125,14 @@ export default function ProductCard({ product }) {
               {product.subcategoryName}
             </span>
           )}
+          {quickSpecs.map((specLabel) => (
+            <span
+              key={specLabel}
+              className="rounded-full border border-indigo-200/70 bg-indigo-50/80 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300"
+            >
+              {specLabel}
+            </span>
+          ))}
           <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${stock.badgeClass}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${stock.dotClass}`} />
             {stock.shortLabel}
@@ -92,25 +143,25 @@ export default function ProductCard({ product }) {
               {Number(product.averageRating).toFixed(1)} ({product.reviewCount})
             </span>
           )}
-          <span className="ml-auto text-[10px] text-slate-400 tabular-nums">
+          <span className="ml-auto text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
             {product.sku || `#${product.id}`}
           </span>
         </div>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 mt-4 dark:border-slate-800">
+        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
           <div className="flex flex-col">
             <div className="flex items-baseline gap-1.5">
               <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
                 {formatCurrency(getEffectivePrice(product))}
               </span>
               {getDiscountPercent(product) > 0 && (
-                <span className="text-xs text-slate-400 line-through tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 line-through tabular-nums">
                   {formatCurrency(product.price)}
                 </span>
               )}
             </div>
             {getDiscountPercent(product) > 0 && (
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 Save {getDiscountPercent(product)}%
               </span>
             )}

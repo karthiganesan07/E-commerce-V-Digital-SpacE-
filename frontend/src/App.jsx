@@ -4,6 +4,9 @@ import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import CartDrawer from './components/CartDrawer'
 import AiAssistantDrawer from './components/AiAssistantDrawer'
+import CommandPalette from './components/CommandPalette'
+import QuickViewModal from './components/QuickViewModal'
+import CompareDrawer from './components/CompareDrawer'
 import Toasts from './components/Toasts'
 import { RequireAdmin, RequireAuth } from './components/RouteGuards'
 import HomePage from './pages/HomePage'
@@ -15,6 +18,11 @@ import RegisterPage from './pages/RegisterPage'
 import AccountPage from './pages/AccountPage'
 import WishlistPage from './pages/WishlistPage'
 import NotificationsPage from './pages/NotificationsPage'
+import TermsPage from './pages/TermsPage'
+import PrivacyPage from './pages/PrivacyPage'
+import RefundPolicyPage from './pages/RefundPolicyPage'
+import ShippingPolicyPage from './pages/ShippingPolicyPage'
+import ContactPage from './pages/ContactPage'
 
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
 
@@ -81,11 +89,19 @@ export default function App() {
           />
           <Route path="/orders" element={<Navigate to="/account" replace />} />
           <Route path="/customers" element={<Navigate to="/account" replace />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/refund-policy" element={<RefundPolicyPage />} />
+          <Route path="/shipping-policy" element={<ShippingPolicyPage />} />
+          <Route path="/contact" element={<ContactPage />} />
         </Routes>
       </main>
       <Footer />
       <CartDrawer />
       <AiAssistantDrawer />
+      <CommandPalette />
+      <QuickViewModal />
+      <CompareDrawer />
       <Toasts />
     </div>
   )

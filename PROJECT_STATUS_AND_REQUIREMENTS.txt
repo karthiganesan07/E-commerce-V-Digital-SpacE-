@@ -1,0 +1,416 @@
+================================================================================
+V DigitaL SpacE — FULL PROJECT RESULT, STATUS & REQUIREMENTS REPORT
+================================================================================
+Generated      : 2026-12-23 17:50 IST
+Project Name   : V DigitaL SpacE (formerly DeskForge; technical IDs kept intact)
+Workspace Root : c:\Users\ELCOT\OneDrive\Desktop\projcet full stack
+Git Branch     : main
+Latest Commit  : 3cb6a54 Initial V DigitaL SpacE monorepo: P0 stabilization, global payment status fix, and responsive UI
+Uncommitted    : 46 modified files, 349 untracked files (includes V7 catalog/images, category photos, UI upgrades, tests)
+Target OS      : Windows 11, ~7.4 GB RAM, Docker-free local development (E:\ disk used for PostgreSQL, Kafka, JARs, node_modules)
+
+NOTE: Every status, count, and test result below reflects verified command output
+or recorded audit artifacts. Secret values are NEVER included in this file.
+
+================================================================================
+1. CURRENT LIVE RUNTIME STATUS (CHECKED 2026-12-23 17:49 IST)
+================================================================================
+Infrastructure & Services (via scripts\status.ps1):
+  - MongoDB Windows Service  : Running
+  - MongoDB         (:27017) : LISTENING (PortUp=True)
+  - PostgreSQL 16   (:5432)  : DOWN
+  - Kafka KRaft     (:9092)  : DOWN
+  - Config Server   (:8888)  : DOWN
+  - Eureka Discovery(:8761)  : DOWN
+  - API Gateway     (:8080)  : DOWN
+  - Customer        (:8090)  : DOWN
+  - Product (+AI)   (:8050)  : DOWN
+  - Order           (:8070)  : DOWN
+  - Payment         (:8060)  : DOWN
+  - Notification    (:8040)  : DOWN
+  - Vite React UI   (:5174)  : DOWN
+
+System Resources:
+  - RAM Free : 1602 MB / 7413 MB
+  - C: Free  : 17.19 GB
+  - E: Free  : 44.25 GB
+
+Latest PostgreSQL Backups (E:\postgres-backups\):
+  - 20261222-183802 (created 22-12-2026 18:38) — pre-V7 backup
+  - 20261222-132351 (created 22-12-2026 13:23)
+  - 20261222-085535 (created 22-12-2026 08:55)
+
+Note on Prior Live Run (2026-12-22):
+  When started via scripts\start-all.ps1 -WithFrontend, all 12 components
+  (PostgreSQL, MongoDB, Kafka, 8 microservices, Vite UI) booted cleanly with
+  HTTP 200 on /actuator/health and GET /api/v1/products?size=1 returned
+  696 active products.
+
+================================================================================
+2. ARCHITECTURE & MICROSERVICES INVENTORY
+================================================================================
+Backend Stack : Java 17, Spring Boot 3.2.5, Spring Cloud 2023.0.1, Maven 3.9.9,
+                Spring Security + JWT (in-memory access + HttpOnly refresh cookie),
+                OpenFeign + Resilience4j, Flyway (validate mode), Apache Kafka
+                KRaft (retries + DLQ), Razorpay Java SDK 1.4.10 (Test Mode),
+                Gemini AI API (optional + deterministic fallback).
+
+Databases:
+  - PostgreSQL 16 (portable on E:\PostgreSQL) : product, order, payment DBs
+  - MongoDB 8.2 (Windows Service)             : customer, notification DBs
+
+Built Service JARs (E:\ecommerce-jars\):
+  - config-server.jar  (40.6 MB, built 22-12-2026 16:37) — Port 8888
+  - discovery.jar      (52.3 MB, built 22-12-2026 09:12) — Port 8761 (Eureka)
+  - gateway.jar        (49.0 MB, built 22-12-2026 13:25) — Port 8080 (Auth/RBAC/CORS/Rate Limit)
+  - customer.jar       (53.3 MB, built 22-12-2026 09:14) — Port 8090 (MongoDB: Auth/Users/Refresh/Audit)
+  - product.jar        (72.8 MB, built 22-12-2026 18:39) — Port 8050 (PostgreSQL + AI Suite)
+  - payment.jar        (91.7 MB, built 22-12-2026 13:43) — Port 8060 (PostgreSQL + Razorpay + Webhooks)
+  - order.jar          (89.3 MB, built 22-12-2026 17:10) — Port 8070 (PostgreSQL + Saga + Invoices/CN)
+  - notification.jar   (71.1 MB, built 22-12-2026 17:08) — Port 8040 (MongoDB + Kafka + Email)
+
+Flyway Database Migrations (Additive, Non-Destructive):
+  Order Service (5 migrations):
+    - V1__init_order.sql
+    - V2__order_lifecycle_saga.sql
+    - V3__order_razorpay_support.sql
+    - V4__order_refund_tracking.sql
+    - V5__invoice_and_credit_note.sql
+
+  Payment Service (4 migrations):
+    - V1__init_payment.sql
+    - V2__payment_provider_refunds.sql
+    - V3__razorpay_payment_flow.sql
+    - V4__razorpay_refund_tracking.sql
+
+  Product Service (7 migrations):
+    - V1__init_database.sql
+    - V2__insert_data.sql
+    - V3__catalog_engagement.sql
+    - V4__catalog_inr_expansion.sql
+    - V5__enterprise_hierarchy_catalog.sql
+    - V6__verified_product_images.sql
+    - V7__mobile_accessories_smart_gadgets_catalog.sql
+
+Previously Verified Live DB Counts (2026-12-22, post-V7):
+  - product.product        : 697 total (696 active, incl. 327 V7 VDS-* SKUs)
+  - product.category       : 101 categories/subcategories (12 active top categories)
+  - product.coupon         : 2
+  - order.customer_order   : 48
+  - order.invoice          : 3 (VDS-INV-2026-00603, -00553, -00406)
+  - order.credit_note      : 3 (incl. VDS-CN-2026-00406)
+  - payment.payment        : 53
+  - customers (MongoDB)    : 23 (preserved)
+  - notifications (Mongo)  : 60 (verified via GET /api/v1/notifications)
+
+================================================================================
+3. FRONTEND INVENTORY & COMPLETED UPDATES (frontend/)
+================================================================================
+Stack: React.js, Vite 6.4.6, Tailwind CSS v4, Lucide Icons, Recharts,
+       Vitest 5.1.2 + React Testing Library.
+
+Pages (10):
+  AccountPage.jsx, AdminDashboardPage.jsx, CartPage.jsx, HomePage.jsx,
+  LoginPage.jsx, NotificationsPage.jsx, ProductDetailPage.jsx,
+  ProductsPage.jsx, RegisterPage.jsx, WishlistPage.jsx
+
+Components (12):
+  AiAssistantDrawer.jsx, CartDrawer.jsx, CommandPalette.jsx, CompareDrawer.jsx,
+  Footer.jsx, Navbar.jsx, NotificationBell.jsx, ProductCard.jsx,
+  QuickViewModal.jsx, RouteGuards.jsx, States.jsx, Toasts.jsx
+
+Test Files (13, incl. setup.js):
+  accountRefundStates.test.jsx, authAndApi.test.jsx, cartPage.test.jsx,
+  catalogV5.test.jsx, fullSuiteItem5.test.jsx, invoices.test.jsx,
+  notificationBell.test.jsx, productCard.test.jsx, razorpayCheckout.test.jsx,
+  routeGuards.test.jsx, setup.js, specialFeatures.test.jsx,
+  stockSpecialFeatures.test.jsx
+
+Image Assets on Disk (frontend/public/images/):
+  - categories/*.jpg : 12 real-hardware 800x500 (16:10) JPEG category banners (~520 KB total)
+                       (accessories, cables-connectivity, computer-components,
+                        computers, displays, gaming, mobile-tablets,
+                        mobile-accessories, networking, printers-office,
+                        smart-gadgets, storage-backup)
+  - products/*.jpg   : 399 product JPEG photos (incl. 327 unique V7 vds-*.jpg)
+  - Root images      : 5 JPGs (accessories, keyboards, mice, monitors, screens) + 69 SVGs
+
+Removed Features (2026-12-22):
+  - Completely removed Gadget Hub (GadgetHubPage.jsx, /gadget-hub) and
+    Setup Builder (SetupBuilderPage.jsx, /setup-builder), including all routes,
+    imports, nav/footer/command-palette links, hero button, dual banners, and
+    leftover auth-page copy. Verified 0 references remain in non-test src/.
+
+New Practical Storefront Features Added (2026-12-22):
+  1. Daily Flash Deals Countdown Strip (HomePage.jsx) — live midnight IST timer,
+     20%+ / 40%+ OFF quick links, store perk chips, and "Save Rs..." badges.
+     ProductsPage.jsx adds quick-pick chips (20%+ OFF, 40%+ OFF, New Arrivals,
+     In Stock Only, Featured) with URL query sync.
+  2. 1-Click Buy Now & 6-Digit Indian PIN-Code Delivery Estimator
+     (ProductDetailPage.jsx) — Buy Now adds qty & navigates to /cart; PIN
+     checker persists to localStorage (vds_pincode_v1) with zone-based
+     estimated dispatch schedules and warranty/replacement/shipping badges.
+  3. Save for Later Shelf, Free Express Shipping Meter & Safe Clear Cart
+     (StoreContext.jsx, CartDrawer.jsx) — vds_saved_for_later_v1 persistence,
+     Rs.999 free shipping progress bar, Save for later / Move to cart, and
+     2-step Clear -> Confirm / Keep safety prompt.
+  4. Order Search, Status Filter Pills & 1-Click Buy Again (AccountPage.jsx) —
+     search by order ID/reference/item name, filter pills (All/Active/Delivered/
+     Cancelled) with counts, and Buy Again reorder into cart drawer.
+  5. Wishlist Savings & Low-Stock Alert Summary Banner (WishlistPage.jsx) —
+     discounted item count, total potential INR savings, low/out-of-stock alert
+     count, and 1-click Add All In-Stock to Cart.
+
+UI Polish Completed (2026-12-22):
+  - index.html: inline SVG brand favicon, theme-color, meta description.
+  - index.css : tighter heading tracking, focus-visible rings, sleek scrollbars,
+                .studio-surface card elevation, prefers-reduced-motion support.
+  - ProductCard.jsx       : upgraded gradient backdrop, hover lift, fixed footer spacing.
+  - CartPage.jsx          : 3-step checkout stepper, Rs.999 free shipping bar,
+                            estimated 18% GST row, sticky summary panel.
+  - AccountPage.jsx       : initials avatar + role pill, hover KPI cards with
+                            tabular-nums, connected progress-line order timeline.
+  - NotificationsPage.jsx : color-coded ORDER/PAY/REFUND icons & badges, unread stripe.
+  - LoginPage/RegisterPage: radial dark-panel glow accents, softer focus rings,
+                            cleaned leftover Setup Builder/builds copy.
+  - Shop by Category      : all 12 top categories upgraded from SVG placeholders
+                            to real 16:10 local hardware photographs (all HTTP 200).
+                            (Used local studio photos + Wikimedia Commons TP-Link
+                            switch photo because image-generator hit HTTP 429 quota.)
+
+Also Already Implemented in Earlier Rounds:
+  - Command Palette (Ctrl+K), Quick View Modal, Compare Drawer (up to 4 items),
+    Live Stock Pulse bar, Budget Zones, Brand Explorer, Fresh Arrivals,
+    ProductCard spec quick-chips, Live Stock Meter, Bulk Quote tiers,
+    Stock Alert toggle (restockWatchIds), Admin 50/page pagination +
+    Stock Intelligence panel + inline -1/+5/+10 stock adjusters.
+
+================================================================================
+4. AUTOMATED TEST & BUILD VERIFICATION RESULTS
+================================================================================
+Backend Unit Suites (mvn -o clean test "-Dtest=!*ApplicationTests", 2026-12-22):
+  - config-server :  3 /  3 PASS
+  - discovery     :  1 /  1 PASS
+  - gateway       : 15 / 15 PASS
+  - customer      : 18 / 18 PASS
+  - product       : 29 / 29 PASS (also re-verified post-V7)
+  - order         : 36 / 36 PASS
+  - payment       : 45 / 45 PASS
+  - notification  : 22 / 22 PASS (+ NotificationApplicationTests 1/1 PASS)
+  - TOTAL         : 169 / 169 PASS (0 failures, 0 errors, 0 skipped)
+
+Frontend Tests (sequential: npx vitest run --no-file-parallelism --maxWorkers=1):
+  - Full suite (after builder removal & 5 new features): 12 / 12 files, 37 / 37 PASS (50.03s)
+  - Affected suites (after UI polish)                 :  8 /  8 files, 27 / 27 PASS (54.27s)
+  - Category photo tests (after 12 real category JPGs) :  2 /  2 files, 11 / 11 PASS (9.60s)
+
+Frontend Production Build (npm run build / vite build):
+  - PASS (2227 modules transformed, 14.67s; index.html 1.71 kB, CSS 87.31 kB,
+          main JS 470.35 kB, lazy AdminDashboardPage 518.90 kB)
+  - Note: mild chunk-size warning (>500 kB) on lazy AdminDashboardPage (Recharts).
+
+Live API & Negative Regression (scripts\run-api-tests.mjs, 2026-12-22):
+  - 25 / 25 PASS (auth 401s, direct port 401 lockdown, gateway infra 404,
+    internal route 403 block even with Admin JWT, CORS origin enforcement,
+    webhook signature 400/401 validation, invoice & credit note PDFs 200,
+    unpaid Order #453 blocked 400, AI search/recs, Order #454 consistency).
+
+Image QA (post-V7 audit):
+  - All 327 V7 products: 0 missing, 0 SVGs, 0 duplicates, 0 broken HTTP.
+  - All 12 Shop by Category banners: 12/12 HTTP 200 verified live on :5174.
+
+================================================================================
+5. COMPLETE APPROVED SOFTWARE REQUIREMENTS (SRS SUMMARY)
+================================================================================
+Source Artifact: requirements_document.md (Approved Phase 3 SRS, 19 sections)
+
+Target Users & Roles:
+  - Public visitor (browse catalog, search, compare, local cart)
+  - CUSTOMER (auth, profile, orders, checkout, cancellation, wishlist, reviews,
+              notifications, invoices/credit notes, scoped AI assistant)
+  - ADMIN (full CRUD, order/payment/refund ops, review moderation, analytics,
+           CSV export, audit logs, AI summary & description generator)
+
+Functional Requirements:
+  [FR-AUTH] Authentication & Account Management
+    - Registration (unique email, BCrypt), login, JWT access (in-memory only) +
+      rotating HttpOnly SameSite=Lax refresh cookie (SHA-256 DB hash + reuse detection).
+    - Configurable Admin bootstrap via env vars (zero hardcoded admin/admin).
+    - Profile update (incl. lastname fix) & address management; strict ownership/RBAC.
+
+  [FR-CAT] Product Catalog, Search & Discovery
+    - Server-side search, category/subcategory filter, brand, price range,
+      stock state, sorting, pagination.
+    - Product fields: unique SKU, name, description, price/discountPrice,
+      availableQuantity, lowStockThreshold, imageUrl, specifications, active, featured.
+    - Admin CRUD, soft-delete/deactivate, low-stock alerts.
+
+  [FR-ENG] Customer Engagement
+    - Persistent Wishlist (unique per customer+product).
+    - Product Reviews & 1-5 star ratings (1 per customer per product) + Admin moderation.
+    - Coupons/Discounts (PERCENTAGE/FIXED, min order, caps, dates, usage limit),
+      validated & calculated strictly server-side.
+
+  [FR-CART] Cart & Checkout
+    - localStorage cart synced with live stock/prices; cannot exceed stock.
+    - Authoritative server-side totals, coupon discount, Idempotency-Key header
+      preventing duplicate orders/payments/stock deductions.
+    - Save for Later shelf, free shipping meter (Rs.999), 1-click Buy Now.
+
+  [FR-ORD] Order Lifecycle & Saga Compensation
+    - Validated transitions: PENDING -> CONFIRMED/PAYMENT_FAILED/CANCELLED;
+      CONFIRMED -> PROCESSING/CANCELLED; PROCESSING -> SHIPPED/CANCELLED;
+      SHIPPED -> DELIVERED.
+    - Saga compensation: automatic idempotent stock restoration on payment failure.
+    - Customer order cancellation + refund handling; Admin status advancement.
+    - GST Invoices (CGST+SGST / IGST) & Credit Notes (PDFs) for paid/refunded orders.
+
+  [FR-PAY] Payments (Razorpay Test Mode + Pluggable PaymentProvider)
+    - Backend Razorpay order creation in INR using trusted DB totals.
+    - Server-side HMAC-SHA256 payment verification & webhook signature verification
+      (dedicated RAZORPAY_WEBHOOK_SECRET; fail closed on missing/invalid secret).
+    - Global payment status logic: successful payment stays PAID even if a prior
+      or later retry fails; failed attempts never trigger auto-refunds; full
+      attempt history preserved.
+    - Idempotent refunds with status tracking (Pending/Processing/Refunded/Failed).
+
+  [FR-NOTIF] Notifications & Email
+    - Kafka consumers on order/payment/status events, MongoDB scoped storage.
+    - REST API: GET /api/v1/notifications, unread-count, mark read, mark all read.
+    - @EnableAsync, Kafka bounded retries + Dead Letter Queue (*.DLT).
+    - Optional MailDev/Mailpit local SMTP (MAIL_ENABLED=false safe by default).
+    - Recipient validation blocking .test/.example domains from external SMTP.
+
+  [FR-AI] Full AI Suite (product-service)
+    - Smart Shopping Assistant, Natural-Language Product Search, Personalized
+      Recommendations, Admin AI Sales & Inventory Summary, Admin AI Product
+      Description Generator.
+    - Gemini API via env var + deterministic fallback when key missing/down.
+    - Strict privacy boundaries (never expose other customers' data).
+
+  [FR-ADM] Admin Analytics, CSV Export & Audit Log
+    - KPIs & Recharts visualizations, CRUD tabs (Products, Categories, Coupons,
+      Orders, Payments/Refunds, Customers, Reviews, Invoices, Audit Logs).
+    - CSV exports with formula-injection neutralization.
+    - Immutable audit trail for admin mutations with correlationId.
+
+Non-Functional Requirements:
+  - Performance : <500 ms local REST target; paginated queries; lazy-loaded /admin.
+  - Resources   : Runs within ~7.4 GB RAM using -XX:+UseSerialGC -Xmx160m..192m
+                  and E:\ storage for JARs/data/node_modules; no Docker required.
+  - Data Safety : Mandatory pg_dump backups to E:\postgres-backups\ before
+                  migrations; ddl-auto: validate; additive Flyway only.
+  - Resilience  : OpenFeign unification (no RestTemplate), Resilience4j circuit
+                  breakers/timeouts/safe retries, Kafka retry + DLQ.
+  - Security    : Zero secrets in Git/frontend/logs, explicit CORS (no wildcard *),
+                  Gateway rate limiting (429), unified error JSON + correlationId,
+                  404 on missing product, internal service token lockdown.
+  - Observability: Correlation IDs, structured logs, configurable Prometheus &
+                   Zipkin toggles.
+  - CI & Tooling: Windows PowerShell scripts (setup-env, backup-db, build-all,
+                  start-all, stop-all, status), JUnit 5/Mockito, Vitest/RTL,
+                  Postman regression suite, GitHub Actions CI (.github/workflows/ci.yml).
+
+Mandatory Milestone Safety Gate (M1-M8):
+  Each milestone requires: (1) Clean build, (2) Automated tests green,
+  (3) DB backup + non-destructive Flyway check (if schema touched),
+  (4) Live regression smoke test. All 8 milestones M1-M8 passed.
+
+================================================================================
+6. COMPLETE 7-ITEM ROADMAP STATUS
+================================================================================
+  Item 1 (P0) — Refund Reconciliation & Payment Integrity : DONE & VERIFIED
+                (Orders #405, #406, #407 CANCELLED/REFUNDED; #454 consistent;
+                 global payment status logic fixed & regression-tested)
+  Item 2 (P0) — Security Hardening & V DigitaL SpacE      : DONE & VERIFIED
+                (Gateway 401/403/404 lockdown, internal token, CORS, branding)
+  Item 3 (P1) — GST Invoice & Credit Note Module          : DONE & VERIFIED
+                (Flyway V5, PDF generation/download, customer & admin UI)
+  Item 4 (P1) — Refund Email + Razorpay Webhooks          : DONE & VERIFIED
+                (Dedicated webhook secret, idempotency, .test guard, MAIL_ENABLED)
+  Item 5 (P1) — Full Testing (Postman + Automated + E2E)  : PARTIAL
+                (169/169 backend unit, 37/37 frontend Vitest, 25/25 live API PASS;
+                 live interactive Chrome E2E blocked by DevToolsActivePort)
+  Item 6 (P2) — Catalog & Persistent DB Cart              : PENDING
+                (Catalog expansion V4-V7 already completed ahead of Item 6;
+                 server-side persistent DB-backed cart not yet implemented)
+  Item 7 (P3) — Docker & Cloud Deployment                 : PENDING (DEFERRED)
+                (Dockerfiles, Docker Compose, HTTPS, cloud deploy, Redis if needed)
+
+================================================================================
+7. REQUIRED ENVIRONMENT VARIABLES (NAMES ONLY — NO VALUES)
+================================================================================
+File: springboot-microservices\.env.local (git-ignored)
+
+  DB_USERNAME                 DB_PASSWORD
+  PRODUCT_DB_URL              ORDER_DB_URL              PAYMENT_DB_URL
+  CUSTOMER_MONGODB_URI        NOTIFICATION_MONGODB_URI
+  KAFKA_BOOTSTRAP_SERVERS     CORS_ALLOWED_ORIGINS
+  JWT_SECRET                  JWT_ACCESS_EXPIRATION_MS  JWT_REFRESH_EXPIRATION_MS
+  COOKIE_SECURE               ADMIN_BOOTSTRAP_EMAIL     ADMIN_BOOTSTRAP_PASSWORD
+  INTERNAL_SERVICE_TOKEN
+  MAIL_ENABLED
+  ZIPKIN_ENABLED              PROMETHEUS_ENABLED
+  GEMINI_API_KEY              GEMINI_MODEL
+  RAZORPAY_KEY_ID             RAZORPAY_KEY_SECRET       RAZORPAY_WEBHOOK_SECRET
+  RAZORPAY_CURRENCY           RAZORPAY_MODE
+
+================================================================================
+8. REMAINING GAPS, KNOWN ISSUES & RECOMMENDED NEXT STEPS
+================================================================================
+  1. Live Interactive Chrome Browser E2E (NOT VERIFIED / BLOCKED):
+     Chrome DevTools remote debugging port file (DevToolsActivePort) missing;
+     Playwright not installed. Relaunch Chrome with --remote-debugging-port=9222
+     to run visual desktop/tablet/mobile + Dark Mode + Recharts QA.
+  2. Standalone *ApplicationTests (7 of 8 not run standalone):
+     NotificationApplicationTests passed (1/1). Remaining 7 were excluded to
+     avoid mutating live DBs and exceeding ~7.4 GB RAM alongside running JVMs.
+  3. Order #2254 Razorpay Screenshot Issue (from earlier upload):
+     Error shown: VERIFICATION_FAILED: BAD_REQUEST_ERROR:Access Denied
+     (check IPv4 routing / API key IP allowlist in Razorpay Dashboard).
+  4. Individual Product Images in Networking Category:
+     The 12 top-level "Shop by Category" banners are all real local JPG photos,
+     but the 28 individual product rows inside Networking (and some older
+     non-V7 SKUs in other categories) still reference .svg icon files in DB.
+  5. Optional Live Integrations:
+     GitHub Actions CI (springboot-microservices\.github\workflows\ci.yml)
+     awaits push to GitHub. Local MailDev/Mailpit SMTP & live Gemini API quota
+     testing remain optional/unconfigured (MAIL_ENABLED=false safe fallback active).
+  6. Git Working Tree:
+     46 modified files and 349 untracked files (V7 SQL/images, 12 category JPGs,
+     UI polish, new tests) are local and ready to review/commit/push to GitHub.
+  7. Minor Test & Bundle Notes:
+     - HomePage / CartPage tests emit harmless React act(...) warnings in console.
+     - AdminDashboardPage chunk is ~518.9 kB (normal with Recharts; lazy-loaded).
+  8. Future Roadmap Items:
+     Item 6 (persistent database-backed cart) and Item 7 (Docker/Cloud/HTTPS).
+
+================================================================================
+9. WINDOWS QUICK COMMAND REFERENCE
+================================================================================
+  Start full stack + UI : .\scripts\start-all.ps1 -WithFrontend
+  Start backend only    : .\scripts\start-all.ps1
+  Start with MailDev    : .\scripts\start-all.ps1 -WithFrontend -WithMailDev
+  Check live status     : .\scripts\status.ps1
+  Stop all services     : .\scripts\stop-all.ps1
+  Backup PostgreSQL DBs : .\scripts\backup-db.ps1
+  Rebuild all 8 JARs    : .\scripts\build-all.ps1
+  Live API regression   : node .\scripts\run-api-tests.mjs
+  Frontend tests (safe) : cd frontend; npx vitest run --no-file-parallelism --maxWorkers=1
+  Frontend prod build   : cd frontend; npm run build
+
+  Local URLs (when running):
+    Storefront UI    : http://localhost:5174/
+    API Gateway      : http://localhost:8080/
+    Eureka Dashboard : http://localhost:8761/
+
+  Postman Files:
+    postman\DeskForge-ECommerce.postman_collection.json
+    postman\DeskForge-Local.postman_environment.json
+
+  CI Workflow:
+    springboot-microservices\.github\workflows\ci.yml
+
+================================================================================
+END OF REPORT
+================================================================================

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import CartPage from '../pages/CartPage'
 
@@ -135,10 +135,12 @@ describe('CartPage Razorpay Test Mode Checkout.js flow', () => {
     expect(mocks.lastRzpOptions.order_id).toBe('order_rzp_live_test_701')
     expect(JSON.stringify(mocks.lastRzpOptions)).not.toMatch(/secret/i)
 
-    await mocks.lastRzpOptions.handler({
-      razorpay_order_id: 'order_rzp_live_test_701',
-      razorpay_payment_id: 'pay_rzp_701',
-      razorpay_signature: 'valid_hmac_sig_701',
+    await act(async () => {
+      await mocks.lastRzpOptions.handler({
+        razorpay_order_id: 'order_rzp_live_test_701',
+        razorpay_payment_id: 'pay_rzp_701',
+        razorpay_signature: 'valid_hmac_sig_701',
+      })
     })
 
     await waitFor(() => {
@@ -194,12 +196,14 @@ describe('CartPage Razorpay Test Mode Checkout.js flow', () => {
       expect(mocks.rzpInstance).not.toBeNull()
     })
 
-    await mocks.rzpInstance.emit('payment.failed', {
-      error: {
-        code: 'BAD_REQUEST_ERROR',
-        description: 'Payment declined in test modal',
-        metadata: { order_id: 'order_rzp_live_test_701', payment_id: 'pay_fail_701' },
-      },
+    await act(async () => {
+      await mocks.rzpInstance.emit('payment.failed', {
+        error: {
+          code: 'BAD_REQUEST_ERROR',
+          description: 'Payment declined in test modal',
+          metadata: { order_id: 'order_rzp_live_test_701', payment_id: 'pay_fail_701' },
+        },
+      })
     })
 
     await waitFor(() => {
@@ -220,10 +224,12 @@ describe('CartPage Razorpay Test Mode Checkout.js flow', () => {
       expect(mocks.retryRazorpayPayment).toHaveBeenCalledWith(701, expect.any(String))
     })
 
-    await mocks.lastRzpOptions.handler({
-      razorpay_order_id: 'order_rzp_retry_702',
-      razorpay_payment_id: 'pay_rzp_retry_702',
-      razorpay_signature: 'valid_retry_sig',
+    await act(async () => {
+      await mocks.lastRzpOptions.handler({
+        razorpay_order_id: 'order_rzp_retry_702',
+        razorpay_payment_id: 'pay_rzp_retry_702',
+        razorpay_signature: 'valid_retry_sig',
+      })
     })
 
     await waitFor(() => {
@@ -247,7 +253,9 @@ describe('CartPage Razorpay Test Mode Checkout.js flow', () => {
       expect(mocks.lastRzpOptions).not.toBeNull()
     })
 
-    await mocks.lastRzpOptions.modal.ondismiss()
+    await act(async () => {
+      await mocks.lastRzpOptions.modal.ondismiss()
+    })
 
     await waitFor(() => {
       expect(screen.getByText(/Payment Pending — Order ORD-RZP-701/i)).toBeInTheDocument()
@@ -277,10 +285,12 @@ describe('CartPage Razorpay Test Mode Checkout.js flow', () => {
       expect(mocks.lastRzpOptions.order_id).toBe('order_rzp_retry_703')
     })
 
-    await mocks.lastRzpOptions.handler({
-      razorpay_order_id: 'order_rzp_retry_703',
-      razorpay_payment_id: 'pay_forged',
-      razorpay_signature: 'bad_sig',
+    await act(async () => {
+      await mocks.lastRzpOptions.handler({
+        razorpay_order_id: 'order_rzp_retry_703',
+        razorpay_payment_id: 'pay_forged',
+        razorpay_signature: 'bad_sig',
+      })
     })
 
     await waitFor(() => {

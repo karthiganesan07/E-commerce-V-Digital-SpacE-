@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Package,
   UserCheck,
@@ -7,6 +7,10 @@ import {
   XCircle,
   CreditCard,
   RefreshCw,
+  FileText,
+  Download,
+  Search,
+  RotateCcw,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useStore } from '../context/StoreContext'
@@ -30,13 +34,44 @@ const TIMELINE_STEPS = ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVE
 
 export default function AccountPage() {
   const { user, updateUser } = useAuth()
-  const { orders, ordersLoading, ordersError, refreshMyOrders, refreshProducts, refreshNotifications, notify } = useStore()
+  const store = useStore()
+  const { orders, ordersLoading, ordersError, refreshMyOrders, refreshProducts, refreshNotifications, notify } = store
+  const addManyToCart = store.addManyToCart
+  const addToCart = store.addToCart
+  const setCartOpen = store.setCartOpen
+  const catalogProducts = store.products || []
 
   const [tab, setTab] = useState('orders')
+  const [orderSearch, setOrderSearch] = useState('')
+  const [orderFilter, setOrderFilter] = useState('ALL')
   const [expandedOrderId, setExpandedOrderId] = useState(null)
   const [orderPayments, setOrderPayments] = useState({})
   const [cancellingId, setCancellingId] = useState(null)
   const [retryingOrderId, setRetryingOrderId] = useState(null)
+  const [invoices, setInvoices] = useState([])
+  const [invoicesLoading, setInvoicesLoading] = useState(false)
+  const [invoicesError, setInvoicesError] = useState(null)
+  const [orderInvoices, setOrderInvoices] = useState({})
+  const [invoiceBusyKey, setInvoiceBusyKey] = useState(null)
+
+  async function refreshMyInvoices() {
+    setInvoicesLoading(true)
+    setInvoicesError(null)
+    try {
+      const list = await api.getMyInvoices()
+      const arr = Array.isArray(list) ? list : []
+      setInvoices(arr)
+      const mapped = {}
+      arr.forEach((inv) => {
+        if (inv?.orderId != null) mapped[inv.orderId] = inv
+      })
+      setOrderInvoices((prev) => ({ ...prev, ...mapped }))
+    } catch (err) {
+      setInvoicesError(err.message || 'Unable to load invoices.')
+    } finally {
+      setInvoicesLoading(false)
+    }
+  }
 
   const [profile, setProfile] = useState({
     firstname: user?.firstname || '',
@@ -50,6 +85,12 @@ export default function AccountPage() {
   useEffect(() => {
     refreshMyOrders({ silent: false })
   }, [refreshMyOrders])
+
+  useEffect(() => {
+    if (tab === 'invoices') {
+      refreshMyInvoices()
+    }
+  }, [tab])
 
   useEffect(() => {
     if (user) {
@@ -76,6 +117,73 @@ export default function AccountPage() {
       } catch {
         setOrderPayments((prev) => ({ ...prev, [orderId]: [] }))
       }
+    }
+    if (orderInvoices[orderId] === undefined) {
+      try {
+        const inv = await api.getInvoiceByOrder(orderId)
+        setOrderInvoices((prev) => ({ ...prev, [orderId]: inv || null }))
+      } catch {
+        setOrderInvoices((prev) => ({ ...prev, [orderId]: null }))
+      }
+    }
+  }
+
+  async function handleDownloadOrderInvoice(orderId) {
+    setInvoiceBusyKey(`inv-${orderId}`)
+    try {
+      let inv = orderInvoices[orderId]
+      if (!inv?.id) {
+        inv = await api.generateInvoice(orderId)
+        setOrderInvoices((prev) => ({ ...prev, [orderId]: inv }))
+        setInvoices((prev) => {
+          const filtered = prev.filter((x) => x.id !== inv.id)
+          return [inv, ...filtered]
+        })
+      }
+      await api.downloadInvoicePdf(inv.id, inv.invoiceNumber)
+      notify(`Downloaded GST Invoice ${inv.invoiceNumber}`)
+    } catch (err) {
+      notify(err.message || 'Unable to generate or download GST invoice.', 'error')
+    } finally {
+      setInvoiceBusyKey(null)
+    }
+  }
+
+  async function handleDownloadOrderCreditNote(orderId) {
+    setInvoiceBusyKey(`cn-${orderId}`)
+    try {
+      const cn = await api.generateCreditNote(orderId)
+      await api.downloadCreditNotePdf(cn.id, cn.creditNoteNumber)
+      notify(`Downloaded Credit Note ${cn.creditNoteNumber}`)
+      refreshMyInvoices()
+    } catch (err) {
+      notify(err.message || 'Unable to generate or download credit note.', 'error')
+    } finally {
+      setInvoiceBusyKey(null)
+    }
+  }
+
+  async function handleDownloadExistingInvoice(inv) {
+    setInvoiceBusyKey(`inv-id-${inv.id}`)
+    try {
+      await api.downloadInvoicePdf(inv.id, inv.invoiceNumber)
+      notify(`Downloaded ${inv.invoiceNumber}.pdf`)
+    } catch (err) {
+      notify(err.message || 'Invoice PDF download failed.', 'error')
+    } finally {
+      setInvoiceBusyKey(null)
+    }
+  }
+
+  async function handleDownloadExistingCreditNote(cn) {
+    setInvoiceBusyKey(`cn-id-${cn.id}`)
+    try {
+      await api.downloadCreditNotePdf(cn.id, cn.creditNoteNumber)
+      notify(`Downloaded ${cn.creditNoteNumber}.pdf`)
+    } catch (err) {
+      notify(err.message || 'Credit note PDF download failed.', 'error')
+    } finally {
+      setInvoiceBusyKey(null)
     }
   }
 
@@ -166,24 +274,85 @@ export default function AccountPage() {
     }
   }
 
+  const safeOrders = Array.isArray(orders) ? orders : []
+
+  const orderFilterCounts = useMemo(() => {
+    const counts = { ALL: safeOrders.length, ACTIVE: 0, DELIVERED: 0, CANCELLED: 0 }
+    safeOrders.forEach((o) => {
+      if (o.status === 'DELIVERED') counts.DELIVERED += 1
+      else if (o.status === 'CANCELLED') counts.CANCELLED += 1
+      else counts.ACTIVE += 1
+    })
+    return counts
+  }, [safeOrders])
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase()
+    return safeOrders.filter((o) => {
+      if (orderFilter === 'DELIVERED' && o.status !== 'DELIVERED') return false
+      if (orderFilter === 'CANCELLED' && o.status !== 'CANCELLED') return false
+      if (orderFilter === 'ACTIVE' && (o.status === 'DELIVERED' || o.status === 'CANCELLED')) return false
+      if (!q) return true
+      const matchRef = String(o.reference || '').toLowerCase().includes(q)
+      const matchId = String(o.id || '').includes(q)
+      const matchItem = (o.orderLines || []).some((l) => String(l.productName || '').toLowerCase().includes(q))
+      return matchRef || matchId || matchItem
+    })
+  }, [safeOrders, orderSearch, orderFilter])
+
+  function handleBuyAgain(order) {
+    const lines = order?.orderLines || []
+    if (lines.length === 0) return
+    const entries = lines.map((line) => {
+      const live = catalogProducts.find((p) => Number(p.id) === Number(line.productId))
+      return {
+        product: live || {
+          id: line.productId,
+          name: line.productName || `Product #${line.productId}`,
+          price: Number(line.unitPrice || 0),
+          availableQuantity: Number(line.quantity || 1),
+        },
+        quantity: Number(line.quantity || 1),
+      }
+    })
+    if (typeof addManyToCart === 'function') {
+      const res = addManyToCart(entries)
+      if (res?.skippedCount > 0) {
+        notify?.(`Added ${res.addedCount} item(s); ${res.skippedCount} out of stock skipped.`, 'info')
+      }
+    } else if (typeof addToCart === 'function') {
+      entries.forEach((e) => addToCart(e.product, e.quantity))
+    }
+    setCartOpen?.(true)
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-            Personal Account
-          </span>
-          <h1 className="mt-1 font-display text-3xl font-bold text-slate-900 dark:text-white">
-            {user?.firstname} {user?.lastname}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {user?.email} · Role: <span className="font-semibold">{user?.role}</span>
-          </p>
+        <div className="flex items-center gap-4">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-blue-700 font-display text-xl font-extrabold text-white shadow-md dark:from-blue-600 dark:to-indigo-600">
+            {`${user?.firstname?.[0] || ''}${user?.lastname?.[0] || ''}`.toUpperCase() || 'U'}
+          </div>
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              Personal Account
+            </span>
+            <h1 className="mt-0.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+              {user?.firstname} {user?.lastname}
+            </h1>
+            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              <span>{user?.email}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {user?.role}
+              </span>
+            </p>
+          </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {[
-            { id: 'orders', label: `My Orders (${orders.length})`, icon: Package },
+            { id: 'orders', label: `My Orders (${(orders || []).length})`, icon: Package },
+            { id: 'invoices', label: 'Invoices & Billing', icon: FileText },
             { id: 'profile', label: 'Profile & Address', icon: UserCheck },
           ].map((t) => (
             <button
@@ -203,7 +372,172 @@ export default function AccountPage() {
         </div>
       </div>
 
-      {tab === 'profile' ? (
+      {/* Account Overview KPI Strip */}
+      <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span>Order Count</span>
+            <Package className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {(orders || []).length}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span>Active &amp; Completed</span>
+            <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {(orders || []).filter((o) => !['CANCELLED', 'FAILED', 'PAYMENT_FAILED'].includes(String(o?.status || '').toUpperCase())).length}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span>Cancelled Orders</span>
+            <FileText className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {(orders || []).filter((o) => String(o?.status || '').toUpperCase() === 'CANCELLED').length}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-4 text-white studio-surface transition hover:-translate-y-0.5 dark:border-blue-900/60">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-300">
+            <span>Total Spend</span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold">INR</span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold tabular-nums">
+            {formatCurrency(
+              (orders || [])
+                .filter((o) => String(o?.status || '').toUpperCase() !== 'CANCELLED')
+                .reduce((sum, o) => sum + Number(o?.totalAmount ?? o?.amount ?? 0), 0)
+            )}
+          </p>
+        </div>
+      </div>
+
+      {tab === 'invoices' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                GST Invoices &amp; Credit Notes
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Download official tax invoices for paid orders and credit notes for confirmed refunds.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={refreshMyInvoices}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh Invoices
+            </button>
+          </div>
+
+          {invoicesLoading ? (
+            <div className="h-44 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+          ) : invoicesError ? (
+            <ErrorBanner message={invoicesError} onRetry={refreshMyInvoices} />
+          ) : invoices.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title="No invoices generated yet"
+              description="Open Details on any paid order in My Orders and click Download GST Invoice (PDF) to generate and save your invoice."
+            />
+          ) : (
+            invoices.map((inv) => (
+              <div
+                key={inv.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                        {inv.invoiceNumber}
+                      </span>
+                      <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300">
+                        {inv.supplyType === 'INTER_STATE' ? 'IGST' : 'CGST + SGST'} · {inv.gstRate}%
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Order {inv.orderReference} (#{inv.orderId}) · Issued {formatDateTime(inv.invoiceDate)}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      Taxable: {formatCurrency(inv.taxableAmount)} ·{' '}
+                      {inv.supplyType === 'INTER_STATE'
+                        ? `IGST: ${formatCurrency(inv.igstAmount)}`
+                        : `CGST: ${formatCurrency(inv.cgstAmount)} · SGST: ${formatCurrency(inv.sgstAmount)}`}{' '}
+                      · Total Tax: {formatCurrency(inv.totalTaxAmount)}
+                    </p>
+                    {inv.sellerGstin && (
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        Seller GSTIN: {inv.sellerGstin}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="text-right">
+                      <div className="font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatCurrency(inv.grandTotal)}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{inv.paymentStatus}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={invoiceBusyKey === `inv-id-${inv.id}`}
+                      onClick={() => handleDownloadExistingInvoice(inv)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {invoiceBusyKey === `inv-id-${inv.id}` ? 'Downloading...' : 'Download PDF'}
+                    </button>
+                  </div>
+                </div>
+
+                {Array.isArray(inv.creditNotes) && inv.creditNotes.length > 0 && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                      Credit Notes ({inv.creditNotes.length})
+                    </h3>
+                    {inv.creditNotes.map((cn) => (
+                      <div
+                        key={cn.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/50 px-3.5 py-2.5 text-xs dark:border-rose-900/70 dark:bg-rose-950/30"
+                      >
+                        <div>
+                          <div className="font-mono font-bold text-slate-900 dark:text-white">
+                            {cn.creditNoteNumber}
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            Refund Ref: <span className="font-mono">{cn.refundReferenceId}</span> · Issued {formatDateTime(cn.issuedDate)}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            Tax Adj: {formatCurrency(cn.totalTaxAdjustment)} · Refund: {formatCurrency(cn.refundAmount)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={invoiceBusyKey === `cn-id-${cn.id}`}
+                          onClick={() => handleDownloadExistingCreditNote(cn)}
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {invoiceBusyKey === `cn-id-${cn.id}` ? 'Downloading...' : 'Credit Note PDF'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : tab === 'profile' ? (
         <form
           onSubmit={handleSaveProfile}
           className="max-w-xl rounded-2xl border border-slate-200 bg-white p-6 space-y-4 dark:border-slate-800 dark:bg-slate-900"
@@ -290,29 +624,80 @@ export default function AccountPage() {
         </form>
       ) : (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => refreshMyOrders({ silent: false })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh Orders
-            </button>
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search by order ID, reference, or item..."
+                aria-label="Search orders"
+                className="w-full rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'ALL', label: 'All' },
+                { key: 'ACTIVE', label: 'Active' },
+                { key: 'DELIVERED', label: 'Delivered' },
+                { key: 'CANCELLED', label: 'Cancelled' },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setOrderFilter(pill.key)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                    orderFilter === pill.key
+                      ? 'bg-slate-900 text-white dark:bg-blue-600'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {pill.label} ({orderFilterCounts[pill.key]})
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => refreshMyOrders({ silent: false })}
+                className="ml-1 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {ordersLoading ? (
             <div className="h-48 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
           ) : ordersError ? (
             <ErrorBanner message={ordersError} onRetry={() => refreshMyOrders()} />
-          ) : orders.length === 0 ? (
+          ) : safeOrders.length === 0 ? (
             <EmptyState
               icon={Package}
               title="No orders placed yet"
               description="Your order history, live fulfillment timeline, and payment receipts will appear here."
             />
+          ) : filteredOrders.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No matching orders"
+              description="Try clearing your search term or switching the order filter."
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderSearch('')
+                    setOrderFilter('ALL')
+                  }}
+                  className="rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white dark:bg-blue-600 cursor-pointer"
+                >
+                  Reset Order Filters
+                </button>
+              }
+            />
           ) : (
-            orders.map((order) => {
+            filteredOrders.map((order) => {
               const meta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.CONFIRMED
               const refundMeta = getRefundStatusMeta(order.refundStatus)
               const orderPaymentStatus = getOrderPaymentStatus(order)
@@ -430,6 +815,17 @@ export default function AccountPage() {
                         </button>
                       )}
 
+                      {(order.orderLines || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleBuyAgain(order)}
+                          className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Buy Again
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => toggleOrderDetails(order.id)}
@@ -442,17 +838,31 @@ export default function AccountPage() {
                   </div>
 
                   {timelineIdx >= 0 && (
-                    <div className="border-t border-slate-100 bg-slate-50/50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950/40">
-                      <div className="flex items-center justify-between gap-2 overflow-x-auto text-[11px]">
+                    <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+                      <div className="relative flex items-center justify-between gap-1 overflow-x-auto text-[11px]">
+                        <div className="absolute left-2 right-2 top-[9px] h-0.5 bg-slate-200 dark:bg-slate-800" />
+                        <div
+                          className="absolute left-2 top-[9px] h-0.5 bg-blue-600 transition-all duration-300"
+                          style={{
+                            width: `calc(${(timelineIdx / Math.max(1, TIMELINE_STEPS.length - 1)) * 100}% - 16px)`,
+                          }}
+                        />
                         {TIMELINE_STEPS.map((st, idx) => {
                           const done = idx <= timelineIdx
+                          const current = idx === timelineIdx
                           return (
-                            <div key={st} className="flex items-center gap-1.5 shrink-0">
+                            <div key={st} className="relative z-10 flex flex-col items-center gap-1 shrink-0 bg-transparent px-1">
                               <span
-                                className={`h-2.5 w-2.5 rounded-full ${
-                                  done ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+                                className={`h-5 w-5 rounded-full border-2 flex items-center justify-center transition ${
+                                  current
+                                    ? 'border-blue-600 bg-blue-600 ring-4 ring-blue-500/20'
+                                    : done
+                                      ? 'border-blue-600 bg-blue-600'
+                                      : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
                                 }`}
-                              />
+                              >
+                                {done && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                              </span>
                               <span
                                 className={
                                   done
@@ -492,6 +902,63 @@ export default function AccountPage() {
                             </div>
                           ))}
                         </div>
+                      </div>
+
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                            <FileText className="h-3.5 w-3.5" />
+                            GST Invoice &amp; Credit Note
+                          </h3>
+                          {orderInvoices[order.id] && (
+                            <span className="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {orderInvoices[order.id].invoiceNumber} · {formatDateTime(orderInvoices[order.id].invoiceDate)}
+                            </span>
+                          )}
+                        </div>
+                        {(() => {
+                          const eligibleForInvoice =
+                            ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) ||
+                            (order.status === 'CANCELLED' && order.refundStatus === 'REFUNDED' && Boolean(order.refundId))
+                          const eligibleForCreditNote =
+                            order.refundStatus === 'REFUNDED' && Boolean(order.refundId)
+                          if (!eligibleForInvoice) {
+                            return (
+                              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                                GST invoice will be available once payment is confirmed.
+                              </p>
+                            )
+                          }
+                          return (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={invoiceBusyKey === `inv-${order.id}`}
+                                onClick={() => handleDownloadOrderInvoice(order.id)}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                {invoiceBusyKey === `inv-${order.id}` ? 'Preparing PDF...' : 'Download GST Invoice (PDF)'}
+                              </button>
+                              {eligibleForCreditNote && (
+                                <button
+                                  type="button"
+                                  disabled={invoiceBusyKey === `cn-${order.id}`}
+                                  onClick={() => handleDownloadOrderCreditNote(order.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 cursor-pointer"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  {invoiceBusyKey === `cn-${order.id}` ? 'Preparing PDF...' : 'Download Credit Note (PDF)'}
+                                </button>
+                              )}
+                              {order.refundStatus === 'REFUND_FAILED' && (
+                                <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                  Credit note unavailable until refund succeeds.
+                                </span>
+                              )}
+                            </div>
+                          )
+                        })()}
                       </div>
 
                       <div>

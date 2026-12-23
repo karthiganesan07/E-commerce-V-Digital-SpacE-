@@ -14,6 +14,8 @@ public interface NotificationRepository extends MongoRepository<Notification, St
 
     long countByRecipientCustomerIdAndReadFalse(String recipientCustomerId);
 
+    boolean existsByDedupeKey(String dedupeKey);
+
     @Query("{ '$or': [ { 'recipientCustomerId': ?0 }, { 'recipientRole': 'ADMIN' } ] }")
     List<Notification> findAdminVisible(String adminId, Sort sort);
 

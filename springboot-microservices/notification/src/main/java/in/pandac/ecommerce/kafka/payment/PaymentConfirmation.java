@@ -16,8 +16,27 @@ public record PaymentConfirmation(
         String customerId,
         String paymentStatus,
         String failureReason,
-        String transactionId
+        String transactionId,
+        String refundId,
+        String refundDate
 ) {
+    public PaymentConfirmation(
+            String orderReference,
+            BigDecimal amount,
+            PaymentMethod paymentMethod,
+            String customerFirstname,
+            String customerLastname,
+            String customerEmail,
+            Integer orderId,
+            String customerId,
+            String paymentStatus,
+            String failureReason,
+            String transactionId
+    ) {
+        this(orderReference, amount, paymentMethod, customerFirstname, customerLastname, customerEmail,
+                orderId, customerId, paymentStatus, failureReason, transactionId, null, null);
+    }
+
     public PaymentConfirmation(
             String orderReference,
             BigDecimal amount,
@@ -27,6 +46,6 @@ public record PaymentConfirmation(
             String customerEmail
     ) {
         this(orderReference, amount, paymentMethod, customerFirstname, customerLastname, customerEmail,
-                null, null, "SUCCEEDED", null, null);
+                null, null, "SUCCEEDED", null, null, null, null);
     }
 }

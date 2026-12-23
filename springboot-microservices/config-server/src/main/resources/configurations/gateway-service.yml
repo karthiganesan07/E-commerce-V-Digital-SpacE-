@@ -40,10 +40,18 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/orders/**
+        - id: cart-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/cart/**
         - id: order-lines-service
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: invoice-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/invoices/**,/api/v1/admin/invoices/**
         - id: product-service
           uri: lb://product-service
           predicates:
@@ -98,6 +106,7 @@ spring:
               - X-Correlation-Id
             exposedHeaders:
               - X-Correlation-Id
+              - Content-Disposition
             allowCredentials: true
             maxAge: 3600
 
@@ -126,10 +135,18 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/orders/**
+        - id: cart-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/cart/**
         - id: order-lines-service
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: invoice-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/invoices/**,/api/v1/admin/invoices/**
         - id: product-service
           uri: lb://product-service
           predicates:
@@ -196,10 +213,18 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/orders/**
+        - id: cart-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/cart/**
         - id: order-lines-service
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: invoice-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/invoices/**,/api/v1/admin/invoices/**
         - id: product-service
           uri: lb://product-service
           predicates:
@@ -277,6 +302,7 @@ spring:
               - X-Correlation-Id
             exposedHeaders:
               - X-Correlation-Id
+              - Content-Disposition
             allowCredentials: true
 
 # Common Management Configuration

@@ -14,6 +14,8 @@ import {
   AlertCircle,
   RefreshCw,
   Clock,
+  Truck,
+  FileText,
 } from 'lucide-react'
 import { useStore } from '../context/StoreContext'
 import { useAuth } from '../context/AuthContext'
@@ -31,6 +33,7 @@ import { executeRazorpayPayment } from '../lib/razorpay'
 import { EmptyState } from '../components/States'
 
 export default function CartPage() {
+  const store = useStore()
   const {
     cart,
     cartSubtotal,
@@ -42,7 +45,12 @@ export default function CartPage() {
     refreshMyOrders,
     refreshNotifications,
     notify,
-  } = useStore()
+  } = store
+  const cartLoading = Boolean(store.cartLoading)
+  const cartError = store.cartError || null
+  const cartNotices = store.cartNotices || []
+  const dismissCartNotice = store.dismissCartNotice
+  const refreshCart = store.refreshCart
   const { user, isAuthenticated } = useAuth()
   const navigate = useNavigate()
 
@@ -114,6 +122,10 @@ export default function CartPage() {
 
   const discountAmount = couponPreview?.valid ? Number(couponPreview.discountAmount || 0) : 0
   const estimatedTotal = Math.max(0, cartSubtotal - discountAmount)
+  const FREE_SHIP_TARGET = 999
+  const remainingFreeShip = Math.max(0, FREE_SHIP_TARGET - cartSubtotal)
+  const freeShipPct = Math.min(100, Math.round((cartSubtotal / FREE_SHIP_TARGET) * 100))
+  const includedGst = estimatedTotal - estimatedTotal / 1.18
 
   async function launchRazorpayCheckout(activeOrder, isRetry) {
     const result = await executeRazorpayPayment({
@@ -377,15 +389,110 @@ export default function CartPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
-      <h1 className="font-display text-3xl font-bold text-slate-900 dark:text-white">
-        Cart &amp; Checkout
-      </h1>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-        Authoritative pricing, coupon validation, Idempotency-Key protection, and automatic Saga stock compensation.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+            Secure Checkout
+          </span>
+          <h1 className="mt-1 font-display text-3xl font-bold text-slate-900 dark:text-white">
+            Cart &amp; Checkout
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Authoritative pricing, coupon validation, Idempotency-Key protection, and automatic Saga stock compensation.
+          </p>
+        </div>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-12">
+        <ol aria-label="Checkout steps" className="flex items-center gap-2 text-xs font-semibold">
+          {[
+            { num: '1', label: 'Cart Review', active: true },
+            { num: '2', label: 'Shipping & Coupon', active: isAuthenticated },
+            { num: '3', label: 'Payment & GST', active: rzpState.phase === 'succeeded' },
+          ].map((step, idx) => (
+            <li key={step.num} className="flex items-center gap-2">
+              {idx > 0 && <span className="h-px w-4 bg-slate-300 dark:bg-slate-700" />}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ${
+                  step.active
+                    ? 'bg-slate-900 text-white dark:bg-blue-600'
+                    : 'border border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                }`}
+              >
+                <span className="tabular-nums">{step.num}</span>
+                <span className="hidden sm:inline">{step.label}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-4 py-3 studio-surface dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          {remainingFreeShip > 0 ? (
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
+              <Truck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              Add <strong className="tabular-nums text-slate-900 dark:text-white">{formatCurrency(remainingFreeShip)}</strong> more for <strong>FREE Express Shipping</strong>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4" />
+              FREE Express Shipping unlocked on this order!
+            </span>
+          )}
+          <span className="text-[11px] font-bold tabular-nums text-slate-500 dark:text-slate-400">{freeShipPct}%</span>
+        </div>
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${remainingFreeShip === 0 ? 'bg-emerald-500' : 'bg-blue-600'}`}
+            style={{ width: `${freeShipPct}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-4">
+          {cartError && (
+            <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{cartError}</span>
+              </div>
+              {typeof refreshCart === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => refreshCart()}
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold underline cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+          {cartNotices.length > 0 && (
+            <div className="space-y-2">
+              {cartNotices.map((n, idx) => (
+                <div
+                  key={`${n.code}-${n.productId}-${idx}`}
+                  className="flex items-start justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  <span>{n.message}</span>
+                  {typeof dismissCartNotice === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => dismissCartNotice(idx)}
+                      aria-label="Dismiss notice"
+                      className="text-amber-700 hover:text-amber-950 dark:text-amber-300 cursor-pointer"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {cartLoading && cart.length === 0 && (
+            <div className="h-24 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+          )}
           <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
             {cart.map((item) => {
               const live = products.find((p) => p.id === item.productId)
@@ -487,7 +594,7 @@ export default function CartPage() {
           )}
         </div>
 
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
           {!isAuthenticated ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <Lock className="mx-auto h-8 w-8 text-blue-600" />
@@ -675,7 +782,20 @@ export default function CartPage() {
                     <span className="tabular-nums">-{formatCurrency(discountAmount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-display text-lg font-bold text-slate-900 dark:text-white pt-1">
+                <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>Express Shipping</span>
+                  <span className={remainingFreeShip === 0 ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'tabular-nums'}>
+                    {remainingFreeShip === 0 ? 'FREE' : 'Calculated at dispatch'}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1">
+                    <FileText className="h-3 w-3" />
+                    Incl. est. 18% GST
+                  </span>
+                  <span className="tabular-nums">{formatCurrency(includedGst)}</span>
+                </div>
+                <div className="flex justify-between font-display text-lg font-bold text-slate-900 dark:text-white pt-1.5 border-t border-dashed border-slate-200 dark:border-slate-800">
                   <span>Total</span>
                   <span className="tabular-nums">{formatCurrency(estimatedTotal)}</span>
                 </div>
@@ -697,6 +817,14 @@ export default function CartPage() {
                     : `Place Order (${formatCurrency(estimatedTotal)})`}
                 <ArrowRight className="h-4 w-4" />
               </button>
+
+              <p className="text-center text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                By placing an order, you acknowledge our{' '}
+                <Link to="/terms" className="font-medium text-blue-600 hover:underline dark:text-blue-400">Terms</Link>,{' '}
+                <Link to="/privacy" className="font-medium text-blue-600 hover:underline dark:text-blue-400">Privacy</Link>,{' '}
+                <Link to="/refund-policy" className="font-medium text-blue-600 hover:underline dark:text-blue-400">Refund &amp; Cancellation</Link>, and{' '}
+                <Link to="/shipping-policy" className="font-medium text-blue-600 hover:underline dark:text-blue-400">Shipping Policy</Link>.
+              </p>
             </form>
           )}
         </div>

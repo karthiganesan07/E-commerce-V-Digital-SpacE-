@@ -5,25 +5,49 @@ import in.pandac.ecommerce.email.EmailService;
 import in.pandac.ecommerce.kafka.order.OrderConfirmation;
 import in.pandac.ecommerce.kafka.order.OrderStatusEvent;
 import in.pandac.ecommerce.kafka.payment.PaymentConfirmation;
+import in.pandac.ecommerce.notification.CustomerLookupClient;
+import in.pandac.ecommerce.notification.CustomerLookupClient.CustomerProfile;
 import in.pandac.ecommerce.notification.Notification;
 import in.pandac.ecommerce.notification.NotificationRepository;
 import in.pandac.ecommerce.notification.NotificationType;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class NotificationsConsumer {
+
+    private static final DateTimeFormatter EMAIL_DATE_FMT =
+            DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.ENGLISH);
 
     private final NotificationRepository repository;
     private final EmailService emailService;
+    private final CustomerLookupClient customerLookupClient;
+
+    public NotificationsConsumer(NotificationRepository repository, EmailService emailService) {
+        this(repository, emailService, null);
+    }
+
+    @Autowired
+    public NotificationsConsumer(
+            NotificationRepository repository,
+            EmailService emailService,
+            CustomerLookupClient customerLookupClient
+    ) {
+        this.repository = repository;
+        this.emailService = emailService;
+        this.customerLookupClient = customerLookupClient;
+    }
 
     @KafkaListener(topics = "payment-topic", groupId = "paymentGroup")
     public void consumePaymentNotification(
@@ -36,8 +60,24 @@ public class NotificationsConsumer {
                 throw new IllegalArgumentException("Malformed payment notification payload: orderReference is required.");
             }
             String status = confirmation.paymentStatus() != null ? confirmation.paymentStatus().toUpperCase() : "SUCCEEDED";
-            String customerName = formatName(confirmation.customerFirstname(), confirmation.customerLastname());
+            // Resolve registered customer email when omitted on gateway/webhook refund or payment events
+            ResolvedRecipient recipient = resolveCustomerRecipient(
+                    confirmation.customerId(),
+                    confirmation.customerEmail(),
+                    confirmation.customerFirstname(),
+                    confirmation.customerLastname()
+            );
+            String customerName = recipient.name();
+            String customerEmail = recipient.email();
             LocalDateTime now = LocalDateTime.now();
+
+            boolean isRefundStatus = status.startsWith("REFUND");
+            String refundRef = firstNonBlank(
+                    confirmation.refundId(),
+                    confirmation.transactionId(),
+                    confirmation.orderReference()
+            );
+            String formattedRefundDate = formatRefundDate(confirmation.refundDate(), now);
 
             NotificationType type;
             String title;
@@ -70,7 +110,9 @@ public class NotificationsConsumer {
                 case "REFUNDED" -> {
                     type = NotificationType.PAYMENT_REFUNDED;
                     title = "Payment Refunded";
-                    message = "Refund of ₹" + confirmation.amount() + " for order " + confirmation.orderReference() + " was processed.";
+                    message = "Refund of ₹" + confirmation.amount() + " for order " + confirmation.orderReference()
+                            + " was processed" + (confirmation.refundId() != null && !confirmation.refundId().isBlank()
+                            ? " (Ref: " + confirmation.refundId() + ")." : ".");
                 }
                 default -> {
                     type = NotificationType.PAYMENT_CONFIRMATION;
@@ -79,25 +121,36 @@ public class NotificationsConsumer {
                 }
             }
 
+            boolean customerSavedNow = true;
             if (confirmation.customerId() != null && !confirmation.customerId().isBlank()) {
-                repository.save(Notification.builder()
+                String customerDedupeKey = isRefundStatus
+                        ? buildRefundDedupeKey(status, confirmation.orderId(), refundRef, "CUSTOMER")
+                        : null;
+                customerSavedNow = saveIfNotDuplicate(Notification.builder()
                         .type(type)
                         .notificationDate(now)
                         .recipientCustomerId(confirmation.customerId())
                         .recipientRole("CUSTOMER")
+                        .dedupeKey(customerDedupeKey)
                         .title(title)
                         .message(message)
                         .orderId(confirmation.orderId())
                         .orderReference(confirmation.orderReference())
                         .paymentConfirmation(confirmation)
                         .build());
+            } else if (isRefundStatus) {
+                customerSavedNow = false;
             }
 
             if ("FAILED".equals(status) || "REFUNDED".equals(status) || "REFUND_FAILED".equals(status)) {
-                repository.save(Notification.builder()
+                String adminDedupeKey = isRefundStatus
+                        ? buildRefundDedupeKey(status, confirmation.orderId(), refundRef, "ADMIN")
+                        : null;
+                saveIfNotDuplicate(Notification.builder()
                         .type(type)
                         .notificationDate(now)
                         .recipientRole("ADMIN")
+                        .dedupeKey(adminDedupeKey)
                         .title(title + " (" + confirmation.orderReference() + ")")
                         .message(message)
                         .orderId(confirmation.orderId())
@@ -106,10 +159,10 @@ public class NotificationsConsumer {
                         .build());
             }
 
-            if (confirmation.customerEmail() != null && !confirmation.customerEmail().isBlank()) {
+            if (!customerEmail.isBlank()) {
                 if ("FAILED".equals(status)) {
                     emailService.sendPaymentFailureEmail(
-                            confirmation.customerEmail(),
+                            customerEmail,
                             customerName,
                             confirmation.amount(),
                             confirmation.orderReference(),
@@ -117,14 +170,49 @@ public class NotificationsConsumer {
                     );
                 } else if ("SUCCEEDED".equals(status)) {
                     emailService.sendPaymentSuccessEmail(
-                            confirmation.customerEmail(),
+                            customerEmail,
                             customerName,
                             confirmation.amount(),
                             confirmation.orderReference()
                     );
+                } else if ("REFUNDED".equals(status)) {
+                    if (customerSavedNow) {
+                        emailService.sendRefundSuccessEmail(
+                                customerEmail,
+                                customerName,
+                                confirmation.orderId(),
+                                confirmation.orderReference(),
+                                confirmation.amount(),
+                                "REFUNDED",
+                                refundRef,
+                                formattedRefundDate,
+                                confirmation.failureReason()
+                        );
+                    } else {
+                        log.info("Skipping duplicate refund success email orderRef={} refundRef={}",
+                                confirmation.orderReference(), refundRef);
+                    }
+                } else if ("REFUND_FAILED".equals(status)) {
+                    if (customerSavedNow) {
+                        emailService.sendRefundFailureEmail(
+                                customerEmail,
+                                customerName,
+                                confirmation.orderId(),
+                                confirmation.orderReference(),
+                                confirmation.amount(),
+                                "REFUND_FAILED",
+                                refundRef,
+                                formattedRefundDate,
+                                confirmation.failureReason()
+                        );
+                    } else {
+                        log.info("Skipping duplicate refund failure email orderRef={} refundRef={}",
+                                confirmation.orderReference(), refundRef);
+                    }
                 }
             }
-            log.info("Processed payment notification orderRef={} status={}", confirmation.orderReference(), status);
+            log.info("Processed payment notification orderRef={} status={} duplicateSkipped={}",
+                    confirmation.orderReference(), status, isRefundStatus && !customerSavedNow);
         } finally {
             MDC.remove(CorrelationIdFilter.MDC_KEY);
         }
@@ -142,11 +230,16 @@ public class NotificationsConsumer {
             }
             LocalDateTime now = LocalDateTime.now();
             String customerId = orderConfirmation.customer() != null ? orderConfirmation.customer().id() : null;
-            String customerName = orderConfirmation.customer() != null
-                    ? formatName(orderConfirmation.customer().firstname(), orderConfirmation.customer().lastname())
-                    : "Customer";
+            ResolvedRecipient recipient = resolveCustomerRecipient(
+                    customerId,
+                    orderConfirmation.customer() != null ? orderConfirmation.customer().email() : null,
+                    orderConfirmation.customer() != null ? orderConfirmation.customer().firstname() : null,
+                    orderConfirmation.customer() != null ? orderConfirmation.customer().lastname() : null
+            );
+            String customerName = recipient.name();
+            String customerEmail = recipient.email();
             String msg = "Order " + orderConfirmation.orderReference()
-                    + " totaling $" + orderConfirmation.totalAmount() + " has been confirmed.";
+                    + " totaling INR " + orderConfirmation.totalAmount() + " has been confirmed.";
 
             if (customerId != null && !customerId.isBlank()) {
                 repository.save(Notification.builder()
@@ -168,15 +261,15 @@ public class NotificationsConsumer {
                     .recipientRole("ADMIN")
                     .title("New Order: " + orderConfirmation.orderReference())
                     .message(customerName + " placed order " + orderConfirmation.orderReference()
-                            + " ($" + orderConfirmation.totalAmount() + ").")
+                            + " (INR " + orderConfirmation.totalAmount() + ").")
                     .orderId(orderConfirmation.orderId())
                     .orderReference(orderConfirmation.orderReference())
                     .orderConfirmation(orderConfirmation)
                     .build());
 
-            if (orderConfirmation.customer() != null && orderConfirmation.customer().email() != null) {
+            if (!customerEmail.isBlank()) {
                 emailService.sendOrderSuccessEmail(
-                        orderConfirmation.customer().email(),
+                        customerEmail,
                         customerName,
                         orderConfirmation.totalAmount(),
                         orderConfirmation.orderReference(),
@@ -219,10 +312,16 @@ public class NotificationsConsumer {
                         .build());
             }
 
-            if (event.customerEmail() != null && !event.customerEmail().isBlank()) {
+            ResolvedRecipient recipient = resolveCustomerRecipient(
+                    event.customerId(),
+                    event.customerEmail(),
+                    event.customerFirstname(),
+                    event.customerLastname()
+            );
+            if (!recipient.email().isBlank()) {
                 emailService.sendOrderStatusEmail(
-                        event.customerEmail(),
-                        formatName(event.customerFirstname(), event.customerLastname()),
+                        recipient.email(),
+                        recipient.name(),
                         event.orderReference(),
                         event.previousStatus(),
                         event.newStatus(),
@@ -233,6 +332,75 @@ public class NotificationsConsumer {
         } finally {
             MDC.remove(CorrelationIdFilter.MDC_KEY);
         }
+    }
+
+    private ResolvedRecipient resolveCustomerRecipient(
+            String customerId,
+            String rawEmail,
+            String firstName,
+            String lastName
+    ) {
+        String email = rawEmail != null ? rawEmail.trim() : "";
+        String name = formatName(firstName, lastName);
+        boolean placeholderName = "Customer".equals(name) || "V DigitaL SpacE Customer".equalsIgnoreCase(name);
+        if ((email.isBlank() || placeholderName)
+                && customerLookupClient != null
+                && customerId != null
+                && !customerId.isBlank()) {
+            Optional<CustomerProfile> profile = customerLookupClient.findCustomerById(customerId);
+            if (profile.isPresent()) {
+                CustomerProfile cp = profile.get();
+                if (email.isBlank() && cp.email() != null && !cp.email().isBlank()) {
+                    email = cp.email().trim();
+                }
+                String resolvedName = formatName(cp.firstname(), cp.lastname());
+                if (!"Customer".equals(resolvedName)) {
+                    name = resolvedName;
+                }
+            }
+        }
+        return new ResolvedRecipient(email, name);
+    }
+
+    private record ResolvedRecipient(String email, String name) {}
+
+    private boolean saveIfNotDuplicate(Notification notification) {
+        String key = notification.getDedupeKey();
+        if (key != null && !key.isBlank() && repository.existsByDedupeKey(key)) {
+            return false;
+        }
+        try {
+            repository.save(notification);
+            return true;
+        } catch (DuplicateKeyException ex) {
+            log.info("Deduplicated concurrent notification insert key={}", key);
+            return false;
+        }
+    }
+
+    private String buildRefundDedupeKey(String status, Integer orderId, String refundRef, String role) {
+        return status + ":" + (orderId != null ? orderId : "NA") + ":" + refundRef + ":" + role;
+    }
+
+    private String formatRefundDate(String rawDate, LocalDateTime fallback) {
+        if (rawDate != null && !rawDate.isBlank()) {
+            try {
+                LocalDateTime parsed = LocalDateTime.parse(rawDate.trim());
+                return EMAIL_DATE_FMT.format(parsed);
+            } catch (Exception ignored) {
+                return rawDate.trim();
+            }
+        }
+        return EMAIL_DATE_FMT.format(fallback);
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
+        }
+        return "N/A";
     }
 
     private void bindCorrelationId(String cid) {

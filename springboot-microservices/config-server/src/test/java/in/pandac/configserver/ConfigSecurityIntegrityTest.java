@@ -48,6 +48,8 @@ class ConfigSecurityIntegrityTest {
                 .contains("/api/v1/wishlist/**")
                 .contains("/api/v1/coupons/**")
                 .contains("/api/v1/orders/**")
+                .contains("/api/v1/invoices/**")
+                .contains("/api/v1/admin/invoices/**")
                 .contains("/api/v1/payments/**")
                 .contains("/api/v1/notifications/**")
                 .contains("/api/v1/ai/**")
@@ -88,5 +90,11 @@ class ConfigSecurityIntegrityTest {
                 .doesNotContain(",gateway")
                 .contains("INTERNAL_SERVICE_TOKEN")
                 .contains("show-details: never");
+        String orderYml = Files.readString(CONFIG_DIR.resolve("order-service.yml"));
+        assertThat(orderYml)
+                .contains("billing:")
+                .contains("${BILLING_SELLER_GSTIN:}")
+                .contains("${BILLING_SELLER_ADDRESS:}")
+                .contains("${BILLING_DEFAULT_GST_RATE:18.00}");
     }
 }

@@ -27,7 +27,7 @@ describe('NotificationBell', () => {
     )
 
     expect(screen.getByText('2')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Notifications \(2 unread\)/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Notifications, 2 unread/i }))
     expect(screen.getByText('Order Confirmed')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Mark all read/i }))

@@ -1,0 +1,244 @@
+================================================================================
+V DigitaL SpacE — ROADMAP ITEM 5 & ITEM 6 VERIFICATION STATUS REPORT
+================================================================================
+Generated      : 2026-12-23 18:37 IST
+Project Name   : V DigitaL SpacE (formerly DeskForge)
+Workspace Root : c:\Users\ELCOT\OneDrive\Desktop\projcet full stack
+Git Branch     : main (commit 3cb6a54; NO commit/push performed)
+Working Tree   : 49 modified files, 356 untracked files
+Environment    : Windows 11, ~7.4 GB RAM, Java 17, Spring Boot 3.2.5,
+                 Spring Cloud 2023.0.1, PostgreSQL 16 (E:\), MongoDB 8.2,
+                 Kafka 3.9.0 KRaft (E:\), React + Vite 6.4.6 + Tailwind v4,
+                 No Docker
+
+================================================================================
+EXECUTIVE SUMMARY
+================================================================================
+  ITEM 5 (Full Testing & Real Chrome E2E)     : PASS (with documented limits)
+  ITEM 6 (Persistent Database-Backed Cart)    : PASS (live & verified)
+  EXISTING DATA PRESERVATION                  : 100% PRESERVED (0 rows lost)
+  SECRET LEAK CHECK                           : CLEAN (0 secrets exposed)
+  UI RESPONSIVE REGRESSION FIXES              : APPLIED & VISUALLY VERIFIED
+
+================================================================================
+1. ITEM 5 — FULL TESTING & BROWSER E2E
+================================================================================
+Browser Setup Blocker Resolved:
+  - Previous blocker : Missing Chrome DevToolsActivePort (14 user chrome.exe
+                       processes running without remote debugging flag).
+  - Resolution       : Installed playwright-core into E:\ecommerce-e2e with
+                       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 and reused installed
+                       C:\Program Files\Google\Chrome\Application\chrome.exe
+                       in headless mode (zero 300MB browser download, zero
+                       impact on user Chrome tabs or profile).
+  - E2E script       : e2e\run-e2e.mjs (supports --mode=baseline and --mode=item6)
+
+Real Bugs Discovered & Fixed During Item 5 Visual QA:
+  1. Admin Navbar (1440px) truncation/overlap in frontend\src\components\Navbar.jsx:
+     - Brand title previously truncated to "V ..."
+     - "Account & Orders" wrapped onto 3 vertical lines
+     - "Admin" pill overlapped "Quick Find" button when Compare/Wishlist/Bell
+       were all visible.
+     - Fix: Shortened link label to "Orders", added whitespace-nowrap shrink-0,
+       collapsed "Quick Find" and "AI Help" text labels to icon buttons below 2xl.
+  2. Tablet Navbar (768x1024) overlap:
+     - Desktop <nav> overlapped Search/AI buttons under md:flex.
+     - Fix: Switched desktop <nav> breakpoint to lg:flex / hamburger to lg:hidden.
+  3. Mobile Header (390x844) brand clipping:
+     - Search, AI, and Theme buttons squeezed "V DigitaL SpacE".
+     - Fix: Moved Search/AI/Theme controls inside the mobile menu drawer (< sm).
+  4. Stale test assertion in frontend\src\test\catalogV5.test.jsx:
+     - Expected "/images/computers.svg"; updated to "/images/categories/computers.jpg"
+       matching the 12 real-photo category banners.
+
+Item 5 Test Matrix (PASS / FAIL / NOT RUN):
+  [PASS] Config Server unit tests (ConfigSecurityIntegrityTest)     :  3 /  3
+  [PASS] Order unit tests (incl. Invoice, Razorpay, Refund, Saga)   : 48 / 48
+  [PASS] Earlier backend unit suites (discovery/gateway/customer/
+         product/payment/notification — verified 2026-12-22)        : 118 / 118
+         (Total across all 8 services: 181 tests; 169 prior + 12 new Item 6)
+  [PASS] Frontend Vitest (sequential --no-file-parallelism
+         --maxWorkers=1; 13 / 13 files)                             : 41 / 41
+  [PASS] Frontend production build (vite build --emptyOutDir=false) : 2227 modules, 9.10s
+         (Note: plain npm run build hit OneDrive EPERM removing dist/images)
+  [PASS] Live API & Negative Regression (scripts\run-api-tests.mjs) : 25 / 25
+         - Public catalog, search, details, categories (101), reviews
+         - Razorpay config exposes INR/TEST with zero secrets
+         - Gemini AI NL search (mode=gemini, matched=7) & recommendations
+         - Missing product 404 + X-Correlation-Id echo
+         - Missing/invalid/expired JWT -> 401 (5/5 endpoints)
+         - Invalid register payload -> 400
+         - Gateway infra lockdown (/eureka, /actuator/*) -> 404
+         - Direct microservice port bypass (8090/8050/8070/8060/8040) -> 401
+         - Webhook HMAC negative tests (empty=400, missing/invalid/keySecret=401,
+           valid HMAC malformed JSON=400)
+         - Admin login (200), internal routes blocked (403 even for ADMIN)
+         - Admin analytics, audit logs, low stock, orders, payments, customers,
+           coupons, reviews, AI admin summary (9/9 HTTP 200)
+         - CSV exports (orders.csv 5971B, inventory.csv 74546B)
+         - Invoice & Credit Note PDFs on #406 + unpaid #453 blocked (400)
+         - Invalid coupon validation (404)
+         - Order #454 payment status consistency (CANCELLED/REFUNDED, 2 attempts)
+  [PASS] Real Chrome E2E --mode=item6                               : 12 / 12
+         - Desktop (1440x900) HomePage light & dark mode + 12 real category JPGs
+         - Catalog Search, 20%+ OFF filter, Quick View, Compare Tray (2/4)
+         - Product Detail Live Stock Meter, PIN 600001 estimate, Buy Now -> /cart
+         - Guest Cart Drawer Free Shipping bar, Save for Later, Move, /account -> /login
+         - Login validation & invalid credentials error UX
+         - Admin login, KPIs (Rs.979.92, 49 orders), AI Gemini summary,
+           2 Recharts charts, Invoices tab (VDS-INV-*), Audit tab, logout
+         - Item 6 persistent DB cart lifecycle (details in Section 2)
+         - Tablet (768x1024) Home & Catalog (no broken imgs, no horiz overflow)
+         - Mobile (390x844) Home & mobile menu (no broken imgs, no horiz overflow)
+         - 0 uncaught page errors, 0 unexpected console errors
+  [PASS] Final Chrome E2E --mode=baseline (post-Navbar tweak)       : 11 / 11
+
+Screenshots Captured & Visually Verified:
+  C:\Users\ELCOT\.gemini\antigravity\brain\2db08974-a306-4fe0-bf46-c20db8796e7b\scratch\e2e-screenshots\
+    - 01-home-desktop-light.png
+    - 02-home-desktop-dark.png
+    - 03-catalog-desktop.png
+    - 04-product-detail.png
+    - 05-cart-guest.png
+    - 06-admin-dashboard.png   (verified zero Navbar overlap, 2 Recharts, Gemini summary)
+    - 07-home-tablet.png       (verified clean 768x1024 header)
+    - 08-home-mobile.png       (verified clean 390x844 header & menu)
+
+NOT RUN / BLOCKED (Honest Disclosure — Not Claimed Passed):
+  - [NOT RUN] Live mutating checkout / Razorpay Test Mode payment / cancel /
+              refund E2E (avoided mutating live orders/payments; earlier screenshot
+              for Order #2254 showed Razorpay BAD_REQUEST_ERROR: Access Denied —
+              check IPv4 routing / API key IP allowlist in Razorpay Dashboard).
+  - [NOT RUN] Standalone *ApplicationTests for 7 of 8 services (Notification
+              passed 1/1 previously; remaining 7 skipped to protect live DBs and
+              stay within 7.4 GB RAM. All 8 production JARs booted healthy live).
+
+================================================================================
+2. ITEM 6 — PERSISTENT DATABASE-BACKED CART
+================================================================================
+Architecture Decision:
+  - Implemented inside existing order-service (PostgreSQL "order" DB) +
+    gateway-service route (/api/v1/cart/** -> lb://order-service).
+  - ZERO new microservices/JVMs added (RAM-efficient for 7.4 GB host).
+  - Strictly enforces customer ownership from Gateway-injected X-User-Id
+    (spoofed client headers stripped at Gateway; direct :8070 access blocked 401).
+  - Never reserves stock on cart add/update; stock reserved atomically only at
+    checkout (POST /api/v1/orders).
+  - Never stores authoritative product prices in cart tables; prices, discounts,
+    effectivePrice, active flag, and stock are fetched live from product-service.
+
+Additive Flyway Migration:
+  - springboot-microservices\order\src\main\resources\db\migration\V6__persistent_cart.sql
+  - Verified state: version=6 | description="persistent cart" | success=t
+  - Hibernate ddl-auto=validate passed on startup.
+  - Tables created:
+      public.shopping_cart
+        id (identity PK), customer_id (varchar 128), status (ACTIVE/ARCHIVED),
+        version (optimistic lock bigint), created_date, last_modified_date
+        Partial unique index: uq_shopping_cart_customer_active (1 ACTIVE per customer)
+      public.shopping_cart_item
+        id (identity PK), cart_id (FK -> shopping_cart cascade), product_id,
+        quantity (CHECK 1..999), saved_for_later (boolean), created_date,
+        last_modified_date, UNIQUE (cart_id, product_id)
+
+REST API Endpoints (/api/v1/cart, JWT Required):
+  - GET    /api/v1/cart
+  - POST   /api/v1/cart/items                          (add/increment + notices)
+  - PUT    /api/v1/cart/items/{productId}              (0 removes; stock-validated)
+  - DELETE /api/v1/cart/items/{productId}              (active or saved)
+  - DELETE /api/v1/cart?includeSaved=false             (clear active or all)
+  - POST   /api/v1/cart/items/{productId}/save-for-later
+  - POST   /api/v1/cart/items/{productId}/move-to-cart (revalidates live stock)
+  - POST   /api/v1/cart/merge                          (guest localStorage merge)
+
+Backend Files Added / Updated:
+  - springboot-microservices\order\src\main\resources\db\migration\V6__persistent_cart.sql
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\ShoppingCartStatus.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\ShoppingCart.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\ShoppingCartItem.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\ShoppingCartRepository.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\ShoppingCartItemRepository.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\CartDtos.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\CartService.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\cart\CartController.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\product\ProductCatalogResponse.java
+  - springboot-microservices\order\src\main\java\in\pandac\ecommerce\handler\GlobalExceptionHandler.java (409 on optimistic lock)
+  - springboot-microservices\config-server\src\main\resources\configurations\gateway-service.yml (/api/v1/cart/** in default/local/docker)
+
+Frontend Files Updated:
+  - frontend\src\lib\api.js              (8 persistent cart API client methods)
+  - frontend\src\context\StoreContext.jsx(guest localStorage, login merge, DB sync, logout isolation, notices/loading/error)
+  - frontend\src\components\CartDrawer.jsx(loading skeleton, error+Retry, dismissible notices, Save/Move, Free Shipping bar, 2-step Clear)
+  - frontend\src\pages\CartPage.jsx      (loading skeleton, error+Retry, dismissible notices, 3-step stepper, sticky summary)
+
+Item 6 Tests Added & Verified:
+  - Backend CartServiceTest.java            :  8 /  8 PASS
+  - Backend CartControllerMockMvcTest.java  :  4 /  4 PASS
+  - Frontend persistentCart.test.jsx        :  4 /  4 PASS
+  - Live Cart API security & behavior suite :  6 /  6 PASS
+      * Missing JWT -> 401
+      * Direct :8070/api/v1/cart bypass -> 401
+      * Invalid JWT -> 401
+      * Customer A add + PRICE_CHANGED + STOCK_ADJUSTED clamp + 400 at max + 404 missing
+      * Spoofed X-User-Id by Customer B NEVER exposes Customer A cart
+      * Save-for-later, move-to-cart, merge dedup + UNAVAILABLE_REMOVED, clear cleanup
+  - Real Chrome E2E Item 6 flow             :  PASS
+      * Guest cart -> Register merges into PostgreSQL
+      * Survives page reload even with localStorage('deskforge_cart_v1') wiped
+      * Save for Later survives reload even with localStorage('vds_saved_for_later_v1') wiped
+      * Logout isolates cart to 0 items
+      * Login restores persistent DB cart (1 item)
+
+Not Run (Honest Disclosure):
+  - Separate mid-cart backend JVM restart persistence test was not executed
+    (persistence in PostgreSQL shopping_cart / shopping_cart_item verified directly
+    via psql backup counts, wiped localStorage reload, and logout/login).
+
+Packaged Updated JARs:
+  - E:\ecommerce-jars\config-server.jar (rebuilt, 3/3 tests pass)
+  - E:\ecommerce-jars\order.jar         (rebuilt, 48/48 tests pass)
+
+================================================================================
+3. DATABASE PRESERVATION (BEFORE vs AFTER POSTGRESQL BACKUPS)
+================================================================================
+BEFORE Backup : E:\postgres-backups\20261223-180451\
+  - product : category=101, coupon=2, flyway_schema_history=7, product=697,
+              product_review=0, stock_movement_ledger=55, wishlist_item=10
+  - order   : credit_note=3, customer_line=55, customer_order=49,
+              flyway_schema_history=6, invoice=3, invoice_line=4
+  - payment : flyway_schema_history=5, payment=54, razorpay_webhook_event=1
+
+AFTER Backup  : E:\postgres-backups\20261223-182429\
+  - product : category=101, coupon=2, flyway_schema_history=7, product=697,
+              product_review=0, stock_movement_ledger=55, wishlist_item=10  [MATCH]
+  - order   : credit_note=3, customer_line=55, customer_order=49,
+              flyway_schema_history=7 (+V6), invoice=3, invoice_line=4,
+              shopping_cart=6 (+new), shopping_cart_item=2 (+new)           [MATCH + V6]
+  - payment : flyway_schema_history=5, payment=54, razorpay_webhook_event=1 [MATCH]
+
+Result: ZERO existing rows lost or modified. Both backups include SHA-256 checksums.
+
+================================================================================
+4. RUNTIME STATUS & QUICK COMMANDS
+================================================================================
+Last Verified Live Stack (2026-12-23 18:22 IST):
+  PostgreSQL :5432 LISTENING | MongoDB :27017 LISTENING | Kafka :9092 LISTENING
+  Config :8888 UP | Discovery :8761 UP | Gateway :8080 UP | Customer :8090 UP
+  Product :8050 UP | Order :8070 UP | Payment :8060 UP | Notification :8040 UP
+  Vite UI :5174 SERVING (HTTP 200)
+  RAM Free: 440 MB / 7413 MB | C: 13.82 GB free | E: 44.21 GB free
+
+Commands:
+  Start stack + UI      : .\scripts\start-all.ps1 -WithFrontend
+  Status check          : .\scripts\status.ps1
+  Stop stack            : .\scripts\stop-all.ps1
+  PostgreSQL backup     : .\scripts\backup-db.ps1
+  Live API regression   : node .\scripts\run-api-tests.mjs
+  Real Chrome E2E       : node .\e2e\run-e2e.mjs --mode=item6
+  Frontend unit tests   : cd frontend && npx vitest run --no-file-parallelism --maxWorkers=1
+  Frontend prod build   : cd frontend && npx vite build --emptyOutDir=false
+  Rebuild Order+Config  : .\scripts\build-all.ps1 -Services config-server,order -SkipFrontend
+
+================================================================================
+END OF ITEM 5 & ITEM 6 STATUS REPORT
+================================================================================
