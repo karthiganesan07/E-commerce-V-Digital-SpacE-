@@ -1,336 +1,177 @@
-# V DigitaL SpacE — E-Commerce Microservices with Spring Boot
+# V DigitaL SpacE — Spring Boot Microservices Backend
 
-**V DigitaL SpacE** is an enterprise e-commerce platform built using Spring Boot microservices, React + Vite + Tailwind CSS, PostgreSQL, MongoDB, Apache Kafka, Razorpay Test Mode payments, and optional Gemini AI integration.
+Backend microservices suite for the **V DigitaL SpacE** enterprise e-commerce platform, built with **Java 17**, **Spring Boot 3.2.5**, **Spring Cloud 2023.0.1**, **PostgreSQL 16**, **MongoDB 8.2**, **Apache Kafka 3.9 KRaft**, **Razorpay Java SDK 1.4.10**, and optional **Gemini AI** integration.
 
-## Complete 7-Item Roadmap
- 
-| # | Priority | Item | Scope Summary | Status |
-|---:|---|---|---|---|
-| **1** | **P0** | **Refund Reconciliation** | Reconcile Orders `#405` & `#406`, verify Razorpay Test Mode refund status, prevent duplicate refunds & double stock restoration, idempotent reconciliation | **Current Execution** (`#405` reconciled; `#406` blocked externally by Razorpay Test Mode) |
-| **2** | **P0** | **Security Hardening** | Gateway route lockdown, internal service auth (`X-Internal-Service-Token`), JWT/RBAC, rate limiting, CORS, Eureka/Actuator/Config hardening, secret protection | **Current Execution (Complete)** |
-| **3** | **P1** | **Invoice & Billing Module** | GST & PDF invoice generation, Credit Notes for refunds, customer history/download, admin access, DB migrations & tests | **Complete** |
-| **4** | **P1** | **Refund Email + Webhooks** | Refund HTML email templates & customer email resolution, deduplicated notifications, fail-closed Razorpay webhook signature verification, idempotent & out-of-order-safe event processing, docs & tests | **Complete** |
-| **5** | **P1** | **Testing** | Full payment/refund Postman suite, browser E2E workflows, invoice/credit-note & admin workflows, full regression suite & report | Planned — Not Implemented |
-| **6** | **P2** | **Catalog & Cart** | Server-side product pagination, DB-backed persistent cart, session sync, checkout/stock validation & query optimization | Planned — Not Implemented |
-| **7** | **P3** | **Docker & Deployment** | Dockerfiles, Docker Compose env wiring, HTTPS, Redis where justified, health checks, deployment readiness & docs | Planned — Not Implemented |
+> For full-stack storefront overview, frontend architecture, and repository tree, see the root [`../README.md`](../README.md).
+> For local database backup & non-destructive recovery verification, see [`../docs/BACKUP-AND-RECOVERY.md`](../docs/BACKUP-AND-RECOVERY.md).
 
-> Roadmap items **1–4** are implemented. Items **5–7** remain planned and unimplemented.
-
-> **Local Windows-First Scripts:** Run from workspace root using `scripts\setup-env.ps1`, `scripts\build-all.ps1`, `scripts\start-all.ps1 -WithFrontend`, `scripts\status.ps1`, `scripts\backup-db.ps1`, and `scripts\stop-all.ps1`. See `docs/BACKUP-AND-RECOVERY.md` for recovery procedures.
+---
 
 ## Architecture Overview
 
-This project implements a microservices architecture with the following components:
+![Microservices Architecture](./diagrams/micro-services-global-architecture.drawio.png)
 
-![micro-services-global-architecture.drawio](./diagrams/micro-services-global-architecture.drawio.png)																																																																																																																																																																																																																																					
+### Core Infrastructure Services
+- **Config Server (`:8888`)** — Serves shared and per-service YAML configurations from `config-server/src/main/resources/configurations/`.
+- **Discovery Server (`:8761`)** — Netflix Eureka registry enabling load-balanced internal service routing.
+- **API Gateway (`:8080`)** — Reactive gateway enforcing JWT authentication, RBAC access rules, rate limits (`auth`, `ai`, `general`), explicit CORS, `X-Correlation-Id` propagation, infrastructure lockdown (`/eureka/**`, `/actuator/env`, `/actuator/prometheus`), and `X-Internal-Service-Token` injection.
 
-### Infrastructure Services
-- **Config Server** - Centralized configuration management
-- **Discovery Service** - Service registry using Eureka
-- **Gateway Service** - API Gateway for routing and load balancing
+### Domain Microservices
 
-### Business Services
-- **Customer Service** - Customer management and profiles
-- **Product Service** - Product catalog and inventory management
-- **Order Service** - Order processing and management
-- **Payment Service** - Payment processing and transactions
-- **Notification Service** - Email notifications for orders and payments
+| Service | Port | Database | Core Responsibilities |
+|---|---:|---|---|
+| **Customer Service** (`customer`) | `8090` | MongoDB (`customer`) | Customer registration, BCrypt auth, JWT + HttpOnly refresh cookie rotation/reuse detection, email verification tokens, password reset flow, multiple shipping addresses (with GST state codes), admin bootstrap, and audit logging |
+| **Product Service** (`product`) | `8050` | PostgreSQL (`product`) | Product catalog & hierarchical categories (`V1–V10` Flyway migrations), PostgreSQL Full-Text Search (FTS), atomic stock decrement & Saga compensation, wishlists, coupons, verified reviews/moderation, bulk pricing rules, back-in-stock subscriptions, and Gemini AI / fallback endpoints |
+| **Order Service** (`order`) | `8070` | PostgreSQL (`order`) | Database-backed persistent shopping cart, guest cart sync, idempotent checkout & OpenFeign/Resilience4j orchestration, Saga stock compensation, Cash on Delivery policy checks, GST Tax Invoice & Credit Note PDF generation (`OpenPDF`), Returns/RMA lifecycle, Admin analytics & CSV exports (`V1–V7`) |
+| **Payment Service** (`payment`) | `8060` | PostgreSQL (`payment`) | Razorpay Test Mode order creation (`INR`), HMAC-SHA256 payment signature verification, fail-closed webhook verification & persistent event deduplication, multi-attempt audit history, idempotent refunds with merchant balance diagnostics, and COD collection state (`V1–V5`) |
+| **Notification Service** (`notification`) | `8040` | MongoDB (`notification`) | Kafka consumers (`order`, `payment`, `auth`, `restock` events) with retry/DLQ support, MongoDB notification feed deduplication, Thymeleaf HTML emails, billing PDF attachments, and strict recipient/sender domain validation |
 
-### Supporting Infrastructure
-- **PostgreSQL** - Database for transactional data
-- **MongoDB** - Database for notifications and customer data
-- **Apache Kafka** - Event streaming for microservices communication
-- **Zipkin** - Distributed tracing
-- **MailDev** - Email testing in development
+---
 
-## Technology Stack
+## Event-Driven Messaging (Apache Kafka)
 
-- **Java 17+**
-- **Spring Boot 3.x**
-- **Spring Cloud**
-- **Spring Data JPA**
-- **Spring Data MongoDB**
-- **Apache Kafka**
-- **PostgreSQL**
-- **MongoDB**
-- **Docker & Docker Compose**
-- **Maven**
+Microservices exchange asynchronous domain events over Kafka (`:9092`):
+- **Order Events** → Order confirmations and fulfillment status transition notifications.
+- **Payment & Refund Events** → Payment success, payment decline, refund processing, refund confirmation, and refund failure HTML emails + in-app notifications.
+- **Auth Events** → Registration email verification and forgot-password recovery emails.
+- **Restock Events** → Back-in-stock alerts dispatched when product stock replenishes above threshold.
 
-## Getting Started
+---
 
-### Prerequisites
-- Java 17 or higher
-- Maven 3.6+
-- Docker and Docker Compose
-- kubectl (for Kubernetes deployment)
+## Environment Configuration (`.env.local`)
 
-### Running the Application
+Copy `.env.example` to `.env.local` (git-ignored) and set local values. Never commit real credentials or secrets.
 
-#### Option 1: Using Docker Compose (Recommended)
+### Required Database, Security & Gateway Variables
 
-1. **Start Infrastructure Only**
-   ```bash
-   docker-compose -f docker-compose.infra.yml up -d
+| Variable | Services | Purpose |
+|---|---|---|
+| `DB_USERNAME`, `DB_PASSWORD` | `product`, `order`, `payment` | PostgreSQL credentials (`ddl-auto: validate` + Flyway) |
+| `PRODUCT_DB_URL`, `ORDER_DB_URL`, `PAYMENT_DB_URL` | `product`, `order`, `payment` | JDBC PostgreSQL connection URLs |
+| `CUSTOMER_MONGODB_URI`, `NOTIFICATION_MONGODB_URI` | `customer`, `notification` | MongoDB connection URIs |
+| `KAFKA_BOOTSTRAP_SERVERS` | `customer`, `product`, `order`, `payment`, `notification` | Kafka KRaft broker (`localhost:9092`) |
+| `JWT_SECRET` | `gateway`, `customer` | Base64-encoded >= 256-bit HMAC signing secret |
+| `INTERNAL_SERVICE_TOKEN` | All microservices | Base64-encoded >= 256-bit shared token checked by internal endpoints |
+| `CORS_ALLOWED_ORIGINS` | `gateway` | Comma-separated allowed browser origins (default `http://localhost:5174`) |
+| `COOKIE_SECURE` | `customer` | `false` for local HTTP `localhost`; `true` under HTTPS |
+| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD` | `customer` | Initial administrator bootstrap account |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | `product` | Optional Gemini API credentials (leave key empty for local deterministic fallback) |
+
+### Razorpay Payment, Refund & Webhook Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | *(from `.env.local`)* | Razorpay Test Mode API key pair (`rzp_test_*`) |
+| `RAZORPAY_WEBHOOK_SECRET` | *(empty — fails closed)* | Dedicated HMAC-SHA256 webhook signing secret (**never** falls back to `RAZORPAY_KEY_SECRET`) |
+| `RAZORPAY_CURRENCY` | `INR` | Authoritative Razorpay currency |
+| `RAZORPAY_MODE` | `TEST` | Enforces Test Mode in non-production environments |
+
+### GST Billing & Returns Configuration (`order`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BILLING_SELLER_NAME` | `V DigitaL SpacE` | Seller name printed on generated GST invoices & Credit Notes |
+| `BILLING_SELLER_GSTIN` | *(empty — omitted if unset)* | Optional seller GSTIN (never auto-fabricated) |
+| `BILLING_SELLER_ADDRESS`, `BILLING_SELLER_STATE`, `BILLING_SELLER_STATE_CODE`, `BILLING_SELLER_EMAIL` | *(empty)* | Optional seller registered state & tax jurisdiction metadata |
+| `BILLING_CURRENCY`, `BILLING_DEFAULT_GST_RATE`, `BILLING_TAX_INCLUSIVE`, `BILLING_DEFAULT_SUPPLY_TYPE` | `INR`, `18.00`, `true`, `INTRA_STATE` | Default tax calculation settings |
+| `COD_ENABLED`, `COD_MIN_AMOUNT`, `COD_MAX_AMOUNT`, `COD_MAX_ACTIVE_ORDERS` | `true`, `199.00`, `50000.00`, `2` | Cash on Delivery eligibility constraints |
+| `RETURNS_WINDOW_DAYS`, `RETURNS_RESTOCK_ON_QC_PASS` | `14`, `true` | Return / exchange window and automated QC stock restock toggle |
+
+### SMTP & Notification Delivery Variables (`notification`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MAIL_ENABLED` | `false` | Enables SMTP transport; keep `false` unless using MailDev/Mailpit locally or valid production SMTP |
+| `MAIL_HOST`, `MAIL_PORT` | `localhost`, `1025` (local) | SMTP relay host and port |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | *(empty)* | SMTP credentials when `MAIL_SMTP_AUTH=true` |
+| `MAIL_FROM` | `no-reply@localhost` (local sink fallback) | Verified sender email address |
+| `MAIL_ALLOW_LOCAL_TEST_DOMAINS` | `true` | Permits `.test`/`.local` recipients **only** when `MAIL_HOST` is `localhost`, `maildev`, or `mailpit`; external SMTP relays always reject non-routable/test domains |
+| `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS` | `false`, `false` | Enable both (`true`) in production TLS/STARTTLS deployments |
+| `CUSTOMER_SERVICE_URL` | `http://localhost:8090/api/v1/customers` | Internal customer email lookup for payment/webhook/refund events |
+
+---
+
+## Razorpay Webhooks & Refund Safeguards
+
+- **Webhook Endpoint:** `POST /api/v1/payments/razorpay/webhook` (via API Gateway `:8080`)
+  - Validates `X-Razorpay-Signature` via HMAC-SHA256 using `RAZORPAY_WEBHOOK_SECRET` (returns `401` if missing/invalid or secret unconfigured).
+  - Persists event IDs in `razorpay_webhook_event.event_key` to ensure duplicate deliveries are safely ignored.
+- **Supported Webhook Events:**
+  - `payment.captured` / `order.paid` — Validates INR amount & currency, confirms order & restores no extra stock, ignores duplicate captures cleanly.
+  - `payment.failed` — Records failure on attempt history without downgrading an already succeeded/confirmed payment.
+  - `refund.created` — Updates `SUCCEEDED` / `REFUND_PENDING` -> `REFUND_PROCESSING`; ignores late events after `REFUNDED` or `REFUND_FAILED`.
+  - `refund.processed` — Marks payment & order `REFUNDED`, generates Credit Note, restores reserved stock once, and triggers deduplicated refund email + in-app notification.
+  - `refund.failed` — Marks payment `REFUND_FAILED` (never downgrading `REFUNDED`) and records actionable diagnostics.
+- **Refund Balance Diagnostics & Compatibility:** On `BAD_REQUEST_ERROR:invalid request sent`, `RazorpayRefundSupport` inspects Razorpay `/v1/balance` (`balance + refund_credits`), clearly reports insufficient merchant balance if settled out, and otherwise retries once with minimal payload (`amount`-only) before failing cleanly.
+
+### Local Razorpay Test Mode & Webhook Check
+
+1. To test webhook callbacks from Razorpay externally, forward `http://localhost:8080` through an HTTPS tunnel and register `https://<tunnel>/api/v1/payments/razorpay/webhook` in Razorpay Dashboard (Test Mode) with `RAZORPAY_WEBHOOK_SECRET`.
+2. Or test signed webhook verification locally from PowerShell:
+   ```powershell
+   $secret = "<your-local-webhook-secret>"
+   $payload = '{"event":"refund.processed","created_at":1700000000,"payload":{"refund":{"entity":{"id":"rfnd_test_local","payment_id":"pay_test_local","amount":9999,"currency":"INR","status":"processed"}}}}'
+   $hmac = [System.Security.Cryptography.HMACSHA256]::new([System.Text.Encoding]::UTF8.GetBytes($secret))
+   $sig = ([System.BitConverter]::ToString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($payload)))).Replace('-','').ToLower()
+   Invoke-WebRequest -Uri "http://localhost:8080/api/v1/payments/razorpay/webhook" -Method POST `
+     -ContentType "application/json" -Headers @{ "X-Razorpay-Signature" = $sig; "X-Razorpay-Event-Id" = "evt_local_test_1" } -Body $payload
    ```
 
-2. **Start Services Only** (after infrastructure is running)
-   ```bash
-   docker-compose -f docker-compose.services.yml up -d
-   ```
+---
 
-3. **Start Everything Together**
-   ```bash
-   docker-compose -f docker-compose.infra.yml -f docker-compose.services.yml up -d
-   # OR using the combined file
-   docker-compose up -d
-   ```
+## Running & Building
 
-#### Option 2: Mixed (Infrastructure in Docker, Services Locally)
+### Option 1: Windows-First Local Stack (PowerShell)
 
-1. **Start Infrastructure Services**
-   ```bash
-   docker-compose -f docker-compose.infra.yml up -d
-   ```
+Run from the repository root (`..\`):
 
-2. **Start Services Locally in Order**
-   ```bash
-   # 1. Config Server
-   cd config-server && mvn spring-boot:run
-   
-   # 2. Discovery Service
-   cd discovery && mvn spring-boot:run
-   
-   # 3. Gateway Service
-   cd gateway && mvn spring-boot:run
-   
-   # 4. Business Services (can be started in parallel)
-   cd customer && mvn spring-boot:run
-   cd product && mvn spring-boot:run
-   cd order && mvn spring-boot:run
-   cd payment && mvn spring-boot:run
-   cd notification && mvn spring-boot:run
-   ```
-
-#### Option 3: Using Kubernetes (Local Cluster)
-
-1. **Setup Local Kubernetes Cluster**
-   ```bash
-   # Use the provided k8s setup script
-   cd deployment
-   ./k8s-setup.sh install    # Install prerequisites (kubectl, minikube, helm)
-   ./k8s-setup.sh start      # Start local cluster
-   ```
-
-2. **Build and Deploy Services**
-   ```bash
-   # Build Docker images
-   ./build-images.sh
-   
-   # Deploy to Kubernetes
-   ./deploy-k8s.sh
-   ```
-
-3. **Access Services via Port Forwarding**
-   ```bash
-   # Gateway (main entry point)
-   kubectl port-forward -n microservices svc/gateway 8080:8080
-   
-   # Eureka Dashboard
-   kubectl port-forward -n microservices svc/discovery 8761:8761
-   ```
-
-4. **Monitor Deployment**
-   ```bash
-   ./k8s-setup.sh status     # Check cluster status
-   kubectl get pods -n microservices  # Check pod status
-   ```
-
-### K8s Management Commands
-
-The `k8s-setup.sh` script provides comprehensive cluster management:
-
-```bash
-# Cluster operations
-./k8s-setup.sh start          # Start cluster
-./k8s-setup.sh stop           # Stop cluster
-./k8s-setup.sh restart        # Restart cluster
-./k8s-setup.sh status         # Show status
-
-# Application deployment
-./k8s-setup.sh deploy k8s/    # Deploy from YAML files
-./k8s-setup.sh get-all        # Show all resources
-
-# Debugging
-./k8s-setup.sh logs <pod-name>           # Get pod logs
-./k8s-setup.sh exec <pod-name>           # Execute in pod
-./k8s-setup.sh port-forward <svc> <port> # Port forward service
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\backup-db.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\build-all.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\start-all.ps1 -WithFrontend
+powershell -ExecutionPolicy Bypass -File .\scripts\status.ps1
 ```
 
-### Service Ports
+Stop services cleanly with:
 
-| Service | Port |
-|---------|------|
-| Config Server | 8888 |
-| Discovery Service | 8761 |
-| Gateway Service | 8080 |
-| Customer Service | 8090 |
-| Product Service | 8050 |
-| Order Service | 8070 |
-| Payment Service | 8060 |
-| Notification Service | 8040 |
-
-### Infrastructure Ports
-
-| Service | Port |
-|---------|------|
-| PostgreSQL | 5432 |
-| PgAdmin | 5050 |
-| MongoDB | 27017 |
-| Mongo Express | 8081 |
-| Kafka | 9092 |
-| Zipkin | 9411 |
-| MailDev | 1080 (Web), 1025 (SMTP) |
-
-## API Documentation
-
-The services expose RESTful APIs accessible through the Gateway at `http://localhost:8080`
-
-### Sample API Endpoints
-
-- **Customers**: `GET/POST/PUT/DELETE /api/v1/customers`
-- **Products**: `GET/POST/PUT/DELETE /api/v1/products`
-- **Orders**: `GET/POST /api/v1/orders`
-- **Payments**: `POST /api/v1/payments`
-
-## Event-Driven Architecture
-
-The system uses Apache Kafka for asynchronous communication:
-
-- **Order Events** → Notification Service (order confirmations & order status updates)
-- **Payment & Refund Events** → Notification Service (payment confirmations, failures, refund processing, refund success & refund failure HTML emails with MongoDB deduplication)
-
-## Refund Emails & Razorpay Webhooks (P1 Item 4)
-
-### Required Environment Variables (`.env.local`)
-
-Never commit real secrets or SMTP passwords to Git.
-
-| Variable | Service | Default | Purpose |
-|---|---|---|---|
-| `RAZORPAY_WEBHOOK_SECRET` | `payment` | *(empty — fails closed)* | Dedicated HMAC-SHA256 webhook secret from Razorpay Dashboard (**never** reuses `RAZORPAY_KEY_SECRET`) |
-| `MAIL_ENABLED` | `notification` | `false` | Enables SMTP delivery; keep `false` unless using local MailDev/Mailpit or valid production SMTP |
-| `MAIL_HOST` | `notification` | `localhost` (local) / empty (`prod`) | SMTP server host (`localhost` for MailDev/Mailpit; required env var in `prod`) |
-| `MAIL_PORT` | `notification` | `1025` (local) / `587` (`prod`) | SMTP port (`1025` for MailDev/Mailpit, `587` for STARTTLS) |
-| `MAIL_USERNAME` | `notification` | *(empty)* | Required when `MAIL_SMTP_AUTH=true` |
-| `MAIL_PASSWORD` | `notification` | *(empty)* | Required when `MAIL_SMTP_AUTH=true` |
-| `MAIL_FROM` | `notification` | `no-reply@localhost` (local sink fallback) / **required in prod** | Verified sender address; external SMTP blocks `.local`/`.test`/`.invalid` sender or recipient domains |
-| `MAIL_ALLOW_LOCAL_TEST_DOMAINS` | `notification` | `true` | Allows `.test`/`.local` recipients **only** when `MAIL_HOST` is a local trap (`localhost`, `maildev`, `mailpit`); external SMTP always blocks non-routable domains |
-| `MAIL_SMTP_AUTH` | `notification` | `false` | Enable SMTP authentication (`true` in `prod`) |
-| `MAIL_SMTP_STARTTLS` | `notification` | `false` | Enable STARTTLS (`true` in `prod`) |
-| `CUSTOMER_SERVICE_URL` | `notification` | `http://localhost:8090/api/v1/customers` | Internal lookup to resolve the customer's registered email when webhook/refund events omit it |
-
-### Supported Razorpay Webhook Events
-
-Endpoint (via API Gateway): `POST /api/v1/payments/razorpay/webhook`
-Required header: `X-Razorpay-Signature` (HMAC-SHA256 of raw request body signed with `RAZORPAY_WEBHOOK_SECRET`)
-Optional header: `X-Razorpay-Event-Id` (persisted as `razorpay_webhook_event.event_key` for idempotency; falls back to SHA-256 of event metadata)
-
-| Event | Behavior |
-|---|---|
-| `payment.captured` / `order.paid` | Validates exact amount & INR currency before claiming event ID; marks payment `SUCCEEDED` & confirms order; ignores if order already has a settled payment |
-| `payment.failed` | Preserves failed attempt on `PENDING` payment row; never downgrades an already-paid order |
-| `refund.created` | Transitions only `SUCCEEDED` / `REFUND_PENDING` → `REFUND_PROCESSING`; ignores late/out-of-order events after `REFUND_FAILED` or `REFUNDED` |
-| `refund.processed` | Marks payment `REFUNDED`, restores inventory once via `order-service`, emits deduplicated `REFUNDED` in-app notification + HTML email |
-| `refund.failed` | Marks payment `REFUND_FAILED` (never downgrades `REFUNDED`), records error safely, emits deduplicated `REFUND_FAILED` notification + HTML email |
-
-### Razorpay Test Mode Webhook Setup
-
-1. Expose your local API Gateway (`http://localhost:8080`) using an HTTPS tunnel (e.g., ngrok or Cloudflare Tunnel) when testing live deliveries from Razorpay.
-2. In Razorpay Dashboard (**Test Mode** → **Settings → Webhooks → Add New Webhook**):
-   - **Webhook URL:** `https://<your-tunnel-domain>/api/v1/payments/razorpay/webhook`
-   - **Secret:** Generate a dedicated random webhook secret and store it as `RAZORPAY_WEBHOOK_SECRET` in `springboot-microservices/.env.local`.
-   - **Active Events:** Select `payment.captured`, `order.paid`, `payment.failed`, `refund.created`, `refund.processed`, and `refund.failed`.
-3. Restart `payment` so it picks up the new `RAZORPAY_WEBHOOK_SECRET`. If the secret is unset or invalid, the webhook endpoint fails closed with HTTP `401 Unauthorized`.
-
-### Local Email & Webhook Testing
-
-- **Local HTML Email Preview (MailDev or Mailpit):** Install/start **MailDev** (SMTP `1025`, Web UI `http://localhost:1080`) or **Mailpit** (SMTP `1025`, Web UI `http://localhost:8025`), set `MAIL_ENABLED=true`, `MAIL_HOST=localhost`, `MAIL_PORT=1025` in `.env.local` (or run `scripts\start-all.ps1 -WithFrontend -WithMailDev`), and restart `notification`. Leave `MAIL_ENABLED=false` when no local trap server is running so external relays never receive test addresses.
-- **Recipient & Sender Validation Guardrails:** `EmailAddressValidator` validates email syntax before any SMTP send and **blocks non-routable/test domains** (`.test`, `.local`, `.localhost`, `.invalid`, `.internal`, `example.*`) whenever delivering via an external SMTP host (preventing `DNS NXDOMAIN` bounces such as `vdigitalspace.test`). Production deployments must configure `MAIL_HOST`, `MAIL_USERNAME`/`MAIL_PASSWORD` (when `MAIL_SMTP_AUTH=true`), and a verified domain `MAIL_FROM` via environment variables.
-- **Local HMAC Webhook Check (PowerShell, Test Mode payload):**
-  ```powershell
-  $secret = "<your-local-webhook-secret>"
-  $payload = '{"event":"refund.processed","created_at":1700000000,"payload":{"refund":{"entity":{"id":"rfnd_test_local","payment_id":"pay_test_local","amount":9999,"currency":"INR","status":"processed"}}}}'
-  $hmac = [System.Security.Cryptography.HMACSHA256]::new([System.Text.Encoding]::UTF8.GetBytes($secret))
-  $sig = ([System.BitConverter]::ToString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($payload)))).Replace('-','').ToLower()
-  Invoke-WebRequest -Uri "http://localhost:8080/api/v1/payments/razorpay/webhook" -Method POST `
-    -ContentType "application/json" -Headers @{ "X-Razorpay-Signature" = $sig; "X-Razorpay-Event-Id" = "evt_local_test_1" } -Body $payload
-  ```
-  Re-sending the same `X-Razorpay-Event-Id` returns `{"status":"duplicate_ignored",...}` with zero duplicate order updates, stock restorations, or emails.
-
-## Development
-
-### Project Structure
-```
-├── config-server/           # Centralized configuration server (Spring Cloud Config)
-├── customer/                # Customer management microservice
-├── discovery/               # Eureka service registry
-├── gateway/                 # API Gateway for routing and security
-├── notification/            # Notification microservice (email, etc.)
-├── order/                   # Order processing microservice
-├── payment/                 # Payment processing microservice
-├── product/                 # Product catalog and inventory microservice
-├── deployment/              # Deployment scripts, Docker Compose, Kubernetes YAMLs
-│   ├── build-images.sh
-│   ├── cleanup-k8s.sh
-│   ├── deploy-k8s.sh
-│   ├── docker-compose.infra.yml
-│   ├── docker-compose.services.yml
-│   ├── k8s-setup.sh
-│   └── k8s/
-│       ├── ingress.yaml
-│       ├── namespace.yaml
-│       ├── configmaps/
-│       ├── deployments/
-│       └── services/
-├── diagrams/                # Architecture and service diagrams
-│   └── micro-services.drawio
-├── postman/                 # Postman collections and environment files
-│   ├── E-commerce-Environment.postman_environment.json
-│   ├── E-commerce-Microservices.postman_collection.json
-│   └── QUICK_START_FLOWS.md
-├── KUBERNETES.md            # Kubernetes deployment guide
-├── README.md                # Project documentation
-└── TODO.md                  # Roadmap and future enhancements
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stop-all.ps1
 ```
 
-### Database Migrations
+### Option 2: Running Individual Service Tests
 
-The Product service includes Flyway migrations in `product/src/main/resources/db/migration/`
+```powershell
+cd springboot-microservices\<service>
+mvn -o test "-Dtest=!*ApplicationTests"
+```
 
-## Monitoring and Observability
+### Option 3: Docker Compose / Kubernetes (Optional Containerized Environments)
 
-- **Service Discovery**: Eureka Dashboard at `http://localhost:8761`
-- **Distributed Tracing**: Zipkin at `http://localhost:9411`
-- **Database Management**: 
-  - PgAdmin at `http://localhost:5050`
-  - Mongo Express at `http://localhost:8081`
-- **Email Testing**: MailDev at `http://localhost:1080`
+Container manifests are available under [`deployment/`](deployment/):
 
-## Documentation
+```powershell
+cd deployment
+docker-compose -f docker-compose.infra.yml up -d
+docker-compose -f docker-compose.services.yml up -d
+```
 
-- **[Kubernetes Deployment Guide](KUBERNETES.md)** - Complete guide for local K8s deployment
-- **[API Testing Guide](postman/QUICK_START_FLOWS.md)** - Postman collection usage
-- **[Docker Deployment](deployment/README-deployment.md)** - Docker Compose and K8s deployment
-- **[Enhancement Roadmap](TODO.md)** - Future improvements and security enhancements
+See [`deployment/README-deployment.md`](deployment/README-deployment.md) and [`KUBERNETES.md`](KUBERNETES.md) for Kubernetes Minikube/cluster instructions.
 
-## Contributing
+---
 
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a Pull Request
+## Postman & API Verification
 
-## License
+- **Postman Collection & Environment:** [`postman/E-commerce-Microservices.postman_collection.json`](postman/E-commerce-Microservices.postman_collection.json) and [`postman/E-commerce-Environment.postman_environment.json`](postman/E-commerce-Environment.postman_environment.json)
+- **Quick Start Flows:** [`postman/QUICK_START_FLOWS.md`](postman/QUICK_START_FLOWS.md)
+- **Automated Live Regression Script (from repo root):** `node scripts\run-api-tests.mjs`
 
-This project is for educational purposes demonstrating Spring Boot microservices architecture.
+---
+
+## Monitoring & Endpoints Summary
+
+- **API Gateway:** `http://localhost:8080`
+- **Eureka Registry Dashboard:** `http://localhost:8761` *(local access)*
+- **Health Endpoints (per service):** `http://127.0.0.1:<port>/actuator/health`
+- **Storefront & Admin UI:** `http://localhost:5174`
+- **Mailpit / MailDev (when enabled with `-WithMailDev`):** `http://localhost:8025` / `http://localhost:1080`
