@@ -75,6 +75,34 @@ public class Order {
     @Column(length = 32)
     private String shippingZipCode;
 
+    @Column(length = 150)
+    private String shippingFullName;
+
+    @Column(length = 32)
+    private String shippingPhone;
+
+    @Column(length = 100)
+    private String shippingCity;
+
+    @Column(length = 100)
+    private String shippingState;
+
+    @Column(length = 100)
+    private String shippingCountry;
+
+    @Column(length = 255)
+    private String shippingLandmark;
+
+    private BigDecimal bulkDiscountAmount;
+
+    @Builder.Default
+    private boolean codConfirmed = false;
+
+    private LocalDateTime codCollectedAt;
+
+    @Column(length = 128)
+    private String codCollectedBy;
+
     private Integer paymentId;
 
     @Column(length = 128)

@@ -25,6 +25,10 @@ import ShippingPolicyPage from './pages/ShippingPolicyPage'
 import ContactPage from './pages/ContactPage'
 
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'))
+const ReturnsPage = lazy(() => import('./pages/ReturnsPage'))
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -47,6 +51,40 @@ export default function App() {
           <Route path="/cart" element={<CartPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route
+            path="/forgot-password"
+            element={
+              <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16 text-center text-sm text-slate-500">Loading...</div>}>
+                <ForgotPasswordPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/reset-password"
+            element={
+              <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16 text-center text-sm text-slate-500">Loading...</div>}>
+                <ResetPasswordPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/verify-email"
+            element={
+              <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16 text-center text-sm text-slate-500">Loading...</div>}>
+                <VerifyEmailPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/returns"
+            element={
+              <RequireAuth>
+                <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-16 text-center text-sm text-slate-500">Loading Returns...</div>}>
+                  <ReturnsPage />
+                </Suspense>
+              </RequireAuth>
+            }
+          />
           <Route
             path="/account"
             element={

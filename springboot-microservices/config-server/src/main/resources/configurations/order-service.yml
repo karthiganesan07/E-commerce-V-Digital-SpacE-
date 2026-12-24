@@ -4,6 +4,18 @@ server:
   port: 8070
 
 app:
+  auth:
+    block-unverified-checkout: ${BLOCK_UNVERIFIED_CHECKOUT:true}
+  cod:
+    enabled: ${COD_ENABLED:true}
+    min-order-amount: ${COD_MIN_AMOUNT:199.00}
+    max-order-amount: ${COD_MAX_AMOUNT:50000.00}
+    max-active-unpaid-cod-orders-per-customer: ${COD_MAX_ACTIVE_ORDERS:2}
+  returns:
+    window-days: ${RETURNS_WINDOW_DAYS:14}
+    restock-on-qc-pass: ${RETURNS_RESTOCK_ON_QC_PASS:true}
+    evidence-dir: ${RETURNS_EVIDENCE_DIR:E:/ecommerce-uploads/returns}
+    max-evidence-bytes: ${RETURNS_MAX_EVIDENCE_BYTES:5242880}
   billing:
     seller-name: ${BILLING_SELLER_NAME:V DigitaL SpacE}
     seller-gstin: ${BILLING_SELLER_GSTIN:}
@@ -107,6 +119,7 @@ application:
     payment-url: ${PAYMENT_SERVICE_URL:http://localhost:8060/api/v1/payments}
     product-url: ${PRODUCT_SERVICE_URL:http://localhost:8050/api/v1/products}
     coupon-url: ${COUPON_SERVICE_URL:http://localhost:8050/api/v1/coupons}
+    bulk-pricing-url: ${BULK_PRICING_SERVICE_URL:http://localhost:8050/api/v1/bulk-pricing}
 
 # Docker Profile
 ---
@@ -200,6 +213,7 @@ application:
     payment-url: ${PAYMENT_SERVICE_URL:http://payment:8060/api/v1/payments}
     product-url: ${PRODUCT_SERVICE_URL:http://product:8050/api/v1/products}
     coupon-url: ${COUPON_SERVICE_URL:http://product:8050/api/v1/coupons}
+    bulk-pricing-url: ${BULK_PRICING_SERVICE_URL:http://product:8050/api/v1/bulk-pricing}
 
 # Common Management Configuration
 ---

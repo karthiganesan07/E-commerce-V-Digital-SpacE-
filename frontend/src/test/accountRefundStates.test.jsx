@@ -131,6 +131,40 @@ describe('AccountPage refund states & retry UX', () => {
     expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('rfnd_retry_4'))
   })
 
+  it('displays enriched insufficient merchant balance error and allows retry', async () => {
+    mocks.orders = [
+      {
+        id: 2256,
+        reference: 'ORD-261222184454-E8DC',
+        status: 'CONFIRMED',
+        refundStatus: 'REFUND_FAILED',
+        refundError: 'Razorpay refund rejected due to insufficient Razorpay Test Mode merchant balance (available: ₹0.00, required: ₹129.99). Captured funds were likely settled out of the Razorpay account balance; add Refund Credits or complete a Razorpay Test Mode payment of at least ₹135.41 before clicking Retry Refund.',
+        paymentMethod: 'RAZORPAY',
+        totalAmount: 129.99,
+        createdDate: '2026-12-22T18:44:54',
+        orderLines: [],
+      },
+    ]
+    mocks.cancelOrder.mockRejectedValue(new Error('Razorpay refund rejected due to insufficient Razorpay Test Mode merchant balance (available: ₹0.00, required: ₹129.99).'))
+
+    render(
+      <MemoryRouter>
+        <AccountPage />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByText(/insufficient Razorpay Test Mode merchant balance \(available: ₹0\.00, required: ₹129\.99\)/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Retry Refund/i }))
+
+    await waitFor(() => {
+      expect(mocks.cancelOrder).toHaveBeenCalledWith(2256, 'Cancelled by customer')
+    })
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.stringContaining('insufficient Razorpay Test Mode merchant balance'),
+      'error'
+    )
+  })
+
   it('displays failed payment attempts as Payment Failed instead of Refund Failed (Order #454 regression)', async () => {
     mocks.orders = [
       {

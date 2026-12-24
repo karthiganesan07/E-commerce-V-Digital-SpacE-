@@ -64,8 +64,9 @@ public class JwtTokenVerifier {
             Object email = claims.get("email");
             Object role = claims.get("role");
             if (sub == null || email == null || role == null) return null;
+            boolean emailVerified = !(claims.get("emailVerified") instanceof Boolean b) || b;
 
-            return new VerifiedUser(sub.toString(), email.toString(), role.toString());
+            return new VerifiedUser(sub.toString(), email.toString(), role.toString(), emailVerified);
         } catch (Exception e) {
             return null;
         }
@@ -81,5 +82,9 @@ public class JwtTokenVerifier {
         }
     }
 
-    public record VerifiedUser(String userId, String email, String role) {}
+    public record VerifiedUser(String userId, String email, String role, boolean emailVerified) {
+        public VerifiedUser(String userId, String email, String role) {
+            this(userId, email, role, true);
+        }
+    }
 }

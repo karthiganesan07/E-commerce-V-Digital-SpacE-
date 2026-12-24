@@ -94,7 +94,7 @@ export default function AiAssistantDrawer() {
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+        <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-950/40">
           {QUICK_PROMPTS.map((chip) => (
             <button
               key={chip}
@@ -108,7 +108,7 @@ export default function AiAssistantDrawer() {
           ))}
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
           {messages.map((m, idx) => (
             <div
               key={idx}

@@ -144,6 +144,7 @@ describe('Enterprise V5 Catalog helpers & UI', () => {
     vi.spyOn(api, 'getProductById').mockResolvedValue(sampleGpu)
     vi.spyOn(api, 'getProductReviews').mockResolvedValue([])
     vi.spyOn(api, 'aiRecommendations').mockResolvedValue({ products: [] })
+    vi.spyOn(api, 'getProductBulkPricing').mockResolvedValue([])
 
     render(
       <MemoryRouter initialEntries={['/products/201']}>

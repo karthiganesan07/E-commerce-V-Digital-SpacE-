@@ -234,4 +234,24 @@ class CartServiceTest {
         assertEquals(0, resp.items().size());
         assertEquals(0, resp.savedItems().size());
     }
+
+    @Test
+    void concurrentActiveCartCreationUsesConflictSafeUpsertWithoutSessionFlushCrash() {
+        ShoppingCart raceWinner = ShoppingCart.builder()
+                .id(202L)
+                .customerId("cust-race")
+                .status(ShoppingCartStatus.ACTIVE)
+                .version(0L)
+                .build();
+        when(cartRepository.findByCustomerIdAndStatus("cust-race", ShoppingCartStatus.ACTIVE))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(raceWinner));
+        when(cartRepository.insertActiveCartIfAbsent("cust-race")).thenReturn(0);
+        when(itemRepository.findAllByCartIdOrderByCreatedDateAscIdAsc(202L)).thenReturn(List.of());
+
+        CartResponse resp = cartService.getCart("cust-race");
+        assertEquals(202L, resp.cartId());
+        verify(cartRepository).insertActiveCartIfAbsent("cust-race");
+        verify(cartRepository, times(0)).saveAndFlush(any(ShoppingCart.class));
+    }
 }

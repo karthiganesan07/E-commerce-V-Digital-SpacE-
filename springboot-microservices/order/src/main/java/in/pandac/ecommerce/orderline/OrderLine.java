@@ -41,4 +41,8 @@ public class OrderLine {
     private double quantity;
 
     private BigDecimal lineTotal;
+
+    private BigDecimal bulkDiscountAmount;
+
+    private String appliedBulkRuleName;
 }

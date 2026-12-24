@@ -72,8 +72,39 @@ public final class CartDtos {
             boolean stockAdjusted,
             boolean priceChanged,
             BigDecimal previousPrice,
-            boolean savedForLater
-    ) {}
+            boolean savedForLater,
+            BigDecimal bulkUnitPrice,
+            BigDecimal lineBulkSavings,
+            String appliedBulkRuleName
+    ) {
+        public CartItemResponse(
+                Integer productId,
+                String sku,
+                String name,
+                String brand,
+                String categoryName,
+                String subcategoryName,
+                String imageUrl,
+                int quantity,
+                BigDecimal price,
+                BigDecimal discountPrice,
+                BigDecimal effectivePrice,
+                BigDecimal lineTotal,
+                double availableQuantity,
+                double lowStockThreshold,
+                boolean active,
+                boolean inStock,
+                boolean stockAdjusted,
+                boolean priceChanged,
+                BigDecimal previousPrice,
+                boolean savedForLater
+        ) {
+            this(productId, sku, name, brand, categoryName, subcategoryName, imageUrl, quantity,
+                    price, discountPrice, effectivePrice, lineTotal, availableQuantity, lowStockThreshold,
+                    active, inStock, stockAdjusted, priceChanged, previousPrice, savedForLater,
+                    effectivePrice, BigDecimal.ZERO, null);
+        }
+    }
 
     public record CartResponse(
             Long cartId,
@@ -90,6 +121,29 @@ public final class CartDtos {
             BigDecimal freeShippingThreshold,
             BigDecimal freeShippingRemaining,
             boolean freeShippingUnlocked,
-            LocalDateTime updatedAt
-    ) {}
+            LocalDateTime updatedAt,
+            BigDecimal bulkDiscountTotal
+    ) {
+        public CartResponse(
+                Long cartId,
+                String customerId,
+                String status,
+                Long version,
+                List<CartItemResponse> items,
+                List<CartItemResponse> savedItems,
+                List<CartNotice> notices,
+                int itemCount,
+                BigDecimal subtotal,
+                BigDecimal totalSavings,
+                BigDecimal estimatedGst,
+                BigDecimal freeShippingThreshold,
+                BigDecimal freeShippingRemaining,
+                boolean freeShippingUnlocked,
+                LocalDateTime updatedAt
+        ) {
+            this(cartId, customerId, status, version, items, savedItems, notices, itemCount,
+                    subtotal, totalSavings, estimatedGst, freeShippingThreshold,
+                    freeShippingRemaining, freeShippingUnlocked, updatedAt, BigDecimal.ZERO);
+        }
+    }
 }

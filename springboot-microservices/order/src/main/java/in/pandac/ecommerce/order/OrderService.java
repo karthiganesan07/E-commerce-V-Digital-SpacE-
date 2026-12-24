@@ -1,5 +1,6 @@
 package in.pandac.ecommerce.order;
 
+import in.pandac.ecommerce.cod.CodEligibilityService;
 import in.pandac.ecommerce.coupon.CouponDtos.CouponValidationResponse;
 import in.pandac.ecommerce.customer.CustomerResponse;
 import in.pandac.ecommerce.exception.BusinessException;
@@ -15,11 +16,17 @@ import in.pandac.ecommerce.orderline.OrderLine;
 import in.pandac.ecommerce.orderline.OrderLineRepository;
 import in.pandac.ecommerce.payment.PaymentGatewayResponse;
 import in.pandac.ecommerce.payment.PaymentRequest;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteItemRequest;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteLineResponse;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteResponse;
+import in.pandac.ecommerce.product.ProductCatalogResponse;
 import in.pandac.ecommerce.product.PurchaseRequest;
 import in.pandac.ecommerce.product.PurchaseResponse;
 import jakarta.persistence.EntityNotFoundException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -35,7 +42,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class OrderService {
 
@@ -45,6 +51,41 @@ public class OrderService {
     private final OrderPersistenceHelper persistenceHelper;
     private final DownstreamOrderGateway downstreamGateway;
     private final OrderProducer orderProducer;
+    private final CodEligibilityService codEligibilityService;
+    private final boolean blockUnverifiedCheckout;
+
+    public OrderService(
+            OrderRepository repository,
+            OrderLineRepository orderLineRepository,
+            OrderMapper mapper,
+            OrderPersistenceHelper persistenceHelper,
+            DownstreamOrderGateway downstreamGateway,
+            OrderProducer orderProducer
+    ) {
+        this(repository, orderLineRepository, mapper, persistenceHelper, downstreamGateway,
+                orderProducer, null, true);
+    }
+
+    @Autowired
+    public OrderService(
+            OrderRepository repository,
+            OrderLineRepository orderLineRepository,
+            OrderMapper mapper,
+            OrderPersistenceHelper persistenceHelper,
+            DownstreamOrderGateway downstreamGateway,
+            OrderProducer orderProducer,
+            ObjectProvider<CodEligibilityService> codEligibilityProvider,
+            @Value("${app.auth.block-unverified-checkout:true}") boolean blockUnverifiedCheckout
+    ) {
+        this.repository = repository;
+        this.orderLineRepository = orderLineRepository;
+        this.mapper = mapper;
+        this.persistenceHelper = persistenceHelper;
+        this.downstreamGateway = downstreamGateway;
+        this.orderProducer = orderProducer;
+        this.codEligibilityService = codEligibilityProvider != null ? codEligibilityProvider.getIfAvailable() : null;
+        this.blockUnverifiedCheckout = blockUnverifiedCheckout;
+    }
 
     public OrderResponse createOrder(
             OrderRequest request,
@@ -63,6 +104,10 @@ public class OrderService {
         }
 
         CustomerResponse customer = downstreamGateway.findCustomerById(effectiveCustomerId);
+        if (blockUnverifiedCheckout && !customer.isEffectivelyEmailVerified()) {
+            throw new ForbiddenException(
+                    "Please verify your email address before placing an order. Check your inbox or resend verification from Account.");
+        }
         List<PurchaseRequest> aggregatedItems = aggregateItems(request.products());
 
         String orderReference = (request.reference() != null && !request.reference().isBlank())
@@ -71,30 +116,52 @@ public class OrderService {
 
         List<PurchaseResponse> purchasedProducts = downstreamGateway.purchaseProducts(aggregatedItems);
 
-        BigDecimal subtotal = purchasedProducts.stream()
+        BigDecimal baseSubtotal = purchasedProducts.stream()
                 .map(p -> (p.price() != null ? p.price() : BigDecimal.ZERO)
                         .multiply(BigDecimal.valueOf(p.quantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal discountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal totalAmount = subtotal;
+        BulkQuoteResponse bulkQuote = quoteBulkPricingSafely(purchasedProducts);
+        Map<Integer, BulkQuoteLineResponse> bulkByProductId = new LinkedHashMap<>();
+        BigDecimal bulkDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal subtotalAfterBulk = baseSubtotal;
+        if (bulkQuote != null) {
+            if (bulkQuote.bulkDiscountTotal() != null && bulkQuote.bulkDiscountTotal().compareTo(BigDecimal.ZERO) > 0) {
+                bulkDiscountAmount = bulkQuote.bulkDiscountTotal().setScale(2, RoundingMode.HALF_UP);
+            }
+            if (bulkQuote.subtotalAfterBulk() != null) {
+                subtotalAfterBulk = bulkQuote.subtotalAfterBulk().max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            } else {
+                subtotalAfterBulk = baseSubtotal.subtract(bulkDiscountAmount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            }
+            if (bulkQuote.lines() != null) {
+                for (BulkQuoteLineResponse line : bulkQuote.lines()) {
+                    if (line.productId() != null) {
+                        bulkByProductId.put(line.productId(), line);
+                    }
+                }
+            }
+        }
+
+        BigDecimal couponDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = subtotalAfterBulk;
         String appliedCouponCode = null;
 
         if (request.couponCode() != null && !request.couponCode().isBlank()) {
             try {
                 CouponValidationResponse couponResp = downstreamGateway.redeemCoupon(
-                        request.couponCode().trim(), subtotal
+                        request.couponCode().trim(), subtotalAfterBulk
                 );
                 if (couponResp == null || !couponResp.valid()) {
                     throw new BusinessException(couponResp != null ? couponResp.message() : "Coupon is not valid.");
                 }
-                discountAmount = couponResp.discountAmount() != null
+                couponDiscountAmount = couponResp.discountAmount() != null
                         ? couponResp.discountAmount().setScale(2, RoundingMode.HALF_UP)
                         : BigDecimal.ZERO;
                 totalAmount = couponResp.finalTotal() != null
                         ? couponResp.finalTotal().setScale(2, RoundingMode.HALF_UP)
-                        : subtotal.subtract(discountAmount).max(BigDecimal.ZERO);
+                        : subtotalAfterBulk.subtract(couponDiscountAmount).max(BigDecimal.ZERO);
                 appliedCouponCode = couponResp.code();
             } catch (RuntimeException ex) {
                 compensateStockSafely(orderReference, aggregatedItems);
@@ -102,25 +169,46 @@ public class OrderService {
             }
         }
 
+        BigDecimal totalDiscountAmount = bulkDiscountAmount.add(couponDiscountAmount).setScale(2, RoundingMode.HALF_UP);
         ShippingAddress effectiveAddress = resolveShippingAddress(request.shippingAddress(), customer);
+
+        if (request.paymentMethod() == PaymentMethod.COD) {
+            try {
+                validateCodCheckout(request, effectiveAddress, totalAmount, customer.id(), aggregatedItems);
+            } catch (RuntimeException ex) {
+                compensateStockSafely(orderReference, aggregatedItems);
+                throw ex;
+            }
+        }
+
         Order orderEntity = Order.builder()
                 .reference(orderReference)
                 .idempotencyKey(idempotencyKey)
-                .subtotalAmount(subtotal)
-                .discountAmount(discountAmount)
+                .subtotalAmount(baseSubtotal)
+                .discountAmount(totalDiscountAmount)
+                .bulkDiscountAmount(bulkDiscountAmount)
                 .couponCode(appliedCouponCode)
                 .totalAmount(totalAmount)
                 .paymentMethod(request.paymentMethod())
+                .codConfirmed(request.paymentMethod() == PaymentMethod.COD && Boolean.TRUE.equals(request.codConfirmed()))
                 .status(OrderStatus.PENDING)
                 .customerId(customer.id())
                 .shippingStreet(effectiveAddress != null ? effectiveAddress.street() : null)
                 .shippingHouseNumber(effectiveAddress != null ? effectiveAddress.houseNumber() : null)
                 .shippingZipCode(effectiveAddress != null ? effectiveAddress.zipCode() : null)
+                .shippingFullName(effectiveAddress != null ? effectiveAddress.fullName() : null)
+                .shippingPhone(effectiveAddress != null ? effectiveAddress.phone() : null)
+                .shippingCity(effectiveAddress != null ? effectiveAddress.city() : null)
+                .shippingState(effectiveAddress != null ? effectiveAddress.state() : null)
+                .shippingCountry(effectiveAddress != null ? effectiveAddress.country() : null)
+                .shippingLandmark(effectiveAddress != null ? effectiveAddress.landmark() : null)
                 .build();
 
         SavedOrderWithLines saved;
         try {
-            saved = persistenceHelper.savePendingOrder(orderEntity, purchasedProducts);
+            saved = bulkByProductId.isEmpty()
+                    ? persistenceHelper.savePendingOrder(orderEntity, purchasedProducts)
+                    : persistenceHelper.savePendingOrder(orderEntity, purchasedProducts, bulkByProductId);
         } catch (DataIntegrityViolationException ex) {
             compensateStockSafely(orderReference, aggregatedItems);
             if (idempotencyKey != null) {
@@ -161,7 +249,12 @@ public class OrderService {
             throw ex;
         }
 
-        if (paymentResponse == null || !paymentResponse.isSucceeded()) {
+        boolean paymentAccepted = paymentResponse != null
+                && (paymentResponse.isSucceeded()
+                    || (request.paymentMethod() == PaymentMethod.COD
+                        && "PAYMENT_DUE_ON_DELIVERY".equalsIgnoreCase(paymentResponse.status())));
+
+        if (!paymentAccepted) {
             String failureReason = (paymentResponse != null && paymentResponse.failureReason() != null)
                     ? paymentResponse.failureReason()
                     : "Payment declined by payment provider.";
@@ -370,6 +463,25 @@ public class OrderService {
         String normalizedReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Cancelled by user";
         List<PurchaseRequest> items = aggregateOrderLines(lines);
 
+        // For uncollected COD orders, cancel pending payment without issuing any monetary refund
+        if (order.getPaymentMethod() == PaymentMethod.COD && order.getCodCollectedAt() == null) {
+            if (order.getPaymentId() != null) {
+                try {
+                    downstreamGateway.cancelCodPayment(order.getId(), requesterId, requesterRole, normalizedReason);
+                } catch (Exception ex) {
+                    log.warn("Uncollected COD payment cancellation sync warning orderId={}: {}",
+                            order.getId(), ex.getMessage());
+                }
+            }
+            if (!items.isEmpty()) {
+                downstreamGateway.restoreStock(order.getReference(), items);
+            }
+            OrderStatus previous = order.getStatus();
+            Order cancelled = persistenceHelper.updateStatus(orderId, OrderStatus.CANCELLED, normalizedReason);
+            publishStatusEventQuietly(cancelled, previous, OrderStatus.CANCELLED, normalizedReason);
+            return mapper.toOrderResponse(cancelled, lines);
+        }
+
         // Process refund BEFORE restoring inventory so failed/pending refunds never corrupt stock or mark order cancelled
         if (order.getPaymentId() != null && order.getStatus() != OrderStatus.PENDING) {
             PaymentGatewayResponse refundResp;
@@ -465,6 +577,82 @@ public class OrderService {
         Order updated = persistenceHelper.updateStatus(orderId, nextStatus, reason);
         publishStatusEventQuietly(updated, previous, nextStatus, reason);
         return mapper.toOrderResponse(updated, lines);
+    }
+
+    public OrderResponse collectCodOrder(
+            Integer orderId,
+            String adminId,
+            String requesterRole,
+            String collectionReference
+    ) {
+        if (!"ADMIN".equalsIgnoreCase(requesterRole)) {
+            throw new ForbiddenException("Administrator privileges are required to record COD collection.");
+        }
+        Order order = repository.findById(orderId)
+                .orElseThrow(() -> new EntityNotFoundException("No order found with the provided ID: " + orderId));
+        if (order.getPaymentMethod() != PaymentMethod.COD) {
+            throw new BusinessException("Order #" + orderId + " is not a Cash on Delivery order.");
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.PAYMENT_FAILED) {
+            throw new BusinessException("Cannot collect COD payment for a cancelled or failed order.");
+        }
+        downstreamGateway.collectCodPayment(orderId, adminId, "ADMIN", collectionReference);
+        Order updated = persistenceHelper.markCodCollected(orderId, adminId, LocalDateTime.now());
+        List<OrderLine> lines = orderLineRepository.findAllByOrderId(orderId);
+        return mapper.toOrderResponse(updated, lines);
+    }
+
+    private BulkQuoteResponse quoteBulkPricingSafely(List<PurchaseResponse> purchasedProducts) {
+        if (purchasedProducts == null || purchasedProducts.isEmpty()) {
+            return null;
+        }
+        List<BulkQuoteItemRequest> reqItems = purchasedProducts.stream()
+                .filter(p -> p.productId() != null && p.quantity() >= 1)
+                .map(p -> new BulkQuoteItemRequest(p.productId(), (int) Math.max(1, Math.round(p.quantity()))))
+                .toList();
+        if (reqItems.isEmpty()) {
+            return null;
+        }
+        try {
+            return downstreamGateway.quoteBulkPricing(reqItems);
+        } catch (Exception ex) {
+            log.warn("Bulk pricing quote skipped (falling back to catalog unit price): {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private void validateCodCheckout(
+            OrderRequest request,
+            ShippingAddress address,
+            BigDecimal totalAmount,
+            String customerId,
+            List<PurchaseRequest> aggregatedItems
+    ) {
+        if (!Boolean.TRUE.equals(request.codConfirmed())) {
+            throw new BusinessException("Please confirm Cash on Delivery terms before placing your order.");
+        }
+        if (codEligibilityService == null) {
+            return;
+        }
+        List<ProductCatalogResponse> catalogProducts = aggregatedItems.stream()
+                .map(item -> {
+                    try {
+                        return downstreamGateway.findProductById(item.productId());
+                    } catch (Exception ex) {
+                        return null;
+                    }
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        var elig = codEligibilityService.evaluate(
+                totalAmount,
+                address != null ? address.zipCode() : null,
+                customerId,
+                catalogProducts
+        );
+        if (!elig.eligible()) {
+            throw new BusinessException(String.join(" ", elig.reasons()));
+        }
     }
 
     private OrderResponse handleIdempotentReplay(Order existing) {

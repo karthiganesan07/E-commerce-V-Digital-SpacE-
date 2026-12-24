@@ -13,6 +13,10 @@ import in.pandac.ecommerce.exception.DownstreamUnavailableException;
 import in.pandac.ecommerce.payment.PaymentClient;
 import in.pandac.ecommerce.payment.PaymentGatewayResponse;
 import in.pandac.ecommerce.payment.PaymentRequest;
+import in.pandac.ecommerce.pricing.BulkPricingClient;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteItemRequest;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteRequest;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteResponse;
 import in.pandac.ecommerce.product.ProductCatalogResponse;
 import in.pandac.ecommerce.product.ProductClient;
 import in.pandac.ecommerce.product.PurchaseRequest;
@@ -43,6 +47,7 @@ public class DownstreamOrderGateway {
     private final ProductClient productClient;
     private final CouponClient couponClient;
     private final PaymentClient paymentClient;
+    private final BulkPricingClient bulkPricingClient;
     private final CircuitBreakerFactory<?, ?> circuitBreakerFactory;
     private final Retry customerLookupRetry;
     private final ObjectMapper objectMapper;
@@ -56,10 +61,26 @@ public class DownstreamOrderGateway {
             ObjectProvider<RetryRegistry> retryRegistryProvider,
             ObjectMapper objectMapper
     ) {
+        this(customerClient, productClient, couponClient, paymentClient, null,
+                cbFactoryProvider, retryRegistryProvider, objectMapper);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DownstreamOrderGateway(
+            CustomerClient customerClient,
+            ProductClient productClient,
+            CouponClient couponClient,
+            PaymentClient paymentClient,
+            ObjectProvider<BulkPricingClient> bulkPricingClientProvider,
+            ObjectProvider<CircuitBreakerFactory<?, ?>> cbFactoryProvider,
+            ObjectProvider<RetryRegistry> retryRegistryProvider,
+            ObjectMapper objectMapper
+    ) {
         this.customerClient = customerClient;
         this.productClient = productClient;
         this.couponClient = couponClient;
         this.paymentClient = paymentClient;
+        this.bulkPricingClient = bulkPricingClientProvider != null ? bulkPricingClientProvider.getIfAvailable() : null;
         this.circuitBreakerFactory = cbFactoryProvider.getIfAvailable();
         RetryRegistry registry = retryRegistryProvider.getIfAvailable();
         this.customerLookupRetry = registry != null
@@ -93,6 +114,19 @@ public class DownstreamOrderGateway {
                 return productClient.findById(productId);
             } catch (FeignException ex) {
                 throw translateClientError(ex, "Product lookup failed");
+            }
+        });
+    }
+
+    public BulkQuoteResponse quoteBulkPricing(List<BulkQuoteItemRequest> items) {
+        if (bulkPricingClient == null || items == null || items.isEmpty()) {
+            return null;
+        }
+        return runWithCircuitBreaker("productService", "Product service", () -> {
+            try {
+                return bulkPricingClient.quote(new BulkQuoteRequest(items));
+            } catch (FeignException ex) {
+                throw translateClientError(ex, "Bulk pricing quote failed");
             }
         });
     }
@@ -169,6 +203,42 @@ public class DownstreamOrderGateway {
                 return paymentClient.refundPayment(paymentId, requesterId, requesterRole, Map.of("reason", safeReason));
             } catch (FeignException ex) {
                 throw translateClientError(ex, "Payment refund failed");
+            }
+        });
+    }
+
+    public PaymentGatewayResponse collectCodPayment(
+            Integer orderId,
+            String requesterId,
+            String requesterRole,
+            String collectionReference
+    ) {
+        Map<String, String> body = (collectionReference != null && !collectionReference.isBlank())
+                ? Map.of("collectionReference", collectionReference)
+                : Map.of();
+        return runWithCircuitBreaker("paymentService", "Payment service", () -> {
+            try {
+                return paymentClient.collectCodPayment(orderId, requesterId, requesterRole, body);
+            } catch (FeignException ex) {
+                throw translateClientError(ex, "COD payment collection failed");
+            }
+        });
+    }
+
+    public PaymentGatewayResponse cancelCodPayment(
+            Integer orderId,
+            String requesterId,
+            String requesterRole,
+            String reason
+    ) {
+        Map<String, String> body = (reason != null && !reason.isBlank())
+                ? Map.of("reason", reason)
+                : Map.of("reason", "COD order cancelled before cash collection");
+        return runWithCircuitBreaker("paymentService", "Payment service", () -> {
+            try {
+                return paymentClient.cancelCodPayment(orderId, requesterId, requesterRole, body);
+            } catch (FeignException ex) {
+                throw translateClientError(ex, "COD cancellation sync failed");
             }
         });
     }

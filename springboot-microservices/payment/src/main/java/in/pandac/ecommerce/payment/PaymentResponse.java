@@ -24,7 +24,10 @@ public record PaymentResponse(
         BigDecimal refundAmount,
         String refundStatus,
         String refundError,
-        LocalDateTime refundInitiatedAt
+        LocalDateTime refundInitiatedAt,
+        LocalDateTime collectedAt,
+        String collectedBy,
+        String collectionReference
 ) {
     public PaymentResponse(
             Integer id,
@@ -43,7 +46,7 @@ public record PaymentResponse(
     ) {
         this(id, transactionId, idempotencyKey, orderId, orderReference, customerId, amount,
                 paymentMethod, status, failureReason, providerName, createdDate, refundedAt,
-                "INR", null, null, null, null, null, null, null);
+                "INR", null, null, null, null, null, null, null, null, null, null);
     }
 
     public PaymentResponse(
@@ -66,6 +69,35 @@ public record PaymentResponse(
     ) {
         this(id, transactionId, idempotencyKey, orderId, orderReference, customerId, amount,
                 paymentMethod, status, failureReason, providerName, createdDate, refundedAt,
-                currency, razorpayOrderId, razorpayPaymentId, null, null, null, null, null);
+                currency, razorpayOrderId, razorpayPaymentId, null, null, null, null, null, null, null, null);
+    }
+
+    public PaymentResponse(
+            Integer id,
+            String transactionId,
+            String idempotencyKey,
+            Integer orderId,
+            String orderReference,
+            String customerId,
+            BigDecimal amount,
+            PaymentMethod paymentMethod,
+            PaymentStatus status,
+            String failureReason,
+            String providerName,
+            LocalDateTime createdDate,
+            LocalDateTime refundedAt,
+            String currency,
+            String razorpayOrderId,
+            String razorpayPaymentId,
+            String refundId,
+            BigDecimal refundAmount,
+            String refundStatus,
+            String refundError,
+            LocalDateTime refundInitiatedAt
+    ) {
+        this(id, transactionId, idempotencyKey, orderId, orderReference, customerId, amount,
+                paymentMethod, status, failureReason, providerName, createdDate, refundedAt,
+                currency, razorpayOrderId, razorpayPaymentId, refundId, refundAmount,
+                refundStatus, refundError, refundInitiatedAt, null, null, null);
     }
 }

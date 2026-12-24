@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Package,
   UserCheck,
@@ -11,6 +12,7 @@ import {
   Download,
   Search,
   RotateCcw,
+  MapPin,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useStore } from '../context/StoreContext'
@@ -81,6 +83,29 @@ export default function AccountPage() {
     zipCode: user?.address?.zipCode || '',
   })
   const [savingProfile, setSavingProfile] = useState(false)
+  const [addresses, setAddresses] = useState([])
+  const [addressForm, setAddressForm] = useState({
+    id: null, label: 'HOME', recipientName: '', phone: '', houseNumber: '',
+    street: '', addressLine2: '', city: '', state: '', stateCode: '29', zipCode: '', country: 'India', isDefault: false,
+  })
+  const [savingAddress, setSavingAddress] = useState(false)
+  const [restockAlerts, setRestockAlerts] = useState([])
+  const [returnTarget, setReturnTarget] = useState(null)
+  const [returnForm, setReturnForm] = useState({
+    orderLineId: '', quantity: 1, resolutionType: 'REFUND', reasonCode: 'DEFECTIVE_OR_DAMAGED',
+    reasonDetails: '', evidenceUrl: '',
+  })
+  const [uploadingEvidence, setUploadingEvidence] = useState(false)
+  const [submittingReturn, setSubmittingReturn] = useState(false)
+
+  useEffect(() => {
+    if (typeof api.getMyAddresses === 'function') {
+      api.getMyAddresses().then((l) => setAddresses(Array.isArray(l) ? l : [])).catch(() => {})
+    }
+    if (typeof api.getMyRestockAlerts === 'function') {
+      api.getMyRestockAlerts().then((l) => setRestockAlerts(Array.isArray(l) ? l : [])).catch(() => {})
+    }
+  }, [])
 
   useEffect(() => {
     refreshMyOrders({ silent: false })
@@ -327,8 +352,8 @@ export default function AccountPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-5">
         <div className="flex items-center gap-4">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-blue-700 font-display text-xl font-extrabold text-white shadow-md dark:from-blue-600 dark:to-indigo-600">
             {`${user?.firstname?.[0] || ''}${user?.lastname?.[0] || ''}`.toUpperCase() || 'U'}
@@ -345,6 +370,26 @@ export default function AccountPage() {
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                 {user?.role}
               </span>
+              {user?.emailVerified === false ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const r = await api.resendMyVerification()
+                      notify(r?.message || 'Verification email sent.')
+                    } catch (err) {
+                      notify(err.message || 'Unable to resend verification email.', 'error')
+                    }
+                  }}
+                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 cursor-pointer"
+                >
+                  Unverified · Resend Link
+                </button>
+              ) : (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  Verified Email
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -353,7 +398,9 @@ export default function AccountPage() {
           {[
             { id: 'orders', label: `My Orders (${(orders || []).length})`, icon: Package },
             { id: 'invoices', label: 'Invoices & Billing', icon: FileText },
-            { id: 'profile', label: 'Profile & Address', icon: UserCheck },
+            { id: 'addresses', label: `Addresses (${addresses.length})`, icon: MapPin },
+            { id: 'alerts', label: `Stock Alerts (${restockAlerts.length})`, icon: RefreshCw },
+            { id: 'profile', label: 'Profile', icon: UserCheck },
           ].map((t) => (
             <button
               key={t.id}
@@ -373,8 +420,8 @@ export default function AccountPage() {
       </div>
 
       {/* Account Overview KPI Strip */}
-      <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900/90">
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 studio-surface transition hover:-translate-y-0.5 hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Order Count</span>
             <Package className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -383,7 +430,7 @@ export default function AccountPage() {
             {(orders || []).length}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 studio-surface transition hover:-translate-y-0.5 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Active &amp; Completed</span>
             <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -392,7 +439,7 @@ export default function AccountPage() {
             {(orders || []).filter((o) => !['CANCELLED', 'FAILED', 'PAYMENT_FAILED'].includes(String(o?.status || '').toUpperCase())).length}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 studio-surface transition hover:-translate-y-0.5 hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 studio-surface transition hover:-translate-y-0.5 hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Cancelled Orders</span>
             <FileText className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -401,7 +448,7 @@ export default function AccountPage() {
             {(orders || []).filter((o) => String(o?.status || '').toUpperCase() === 'CANCELLED').length}
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-4 text-white studio-surface transition hover:-translate-y-0.5 dark:border-blue-900/60">
+        <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-5 text-white studio-surface transition hover:-translate-y-0.5 dark:border-blue-900/60">
           <div className="flex items-center justify-between text-xs font-medium text-slate-300">
             <span>Total Spend</span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold">INR</span>
@@ -451,7 +498,7 @@ export default function AccountPage() {
             invoices.map((inv) => (
               <div
                 key={inv.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
@@ -540,7 +587,7 @@ export default function AccountPage() {
       ) : tab === 'profile' ? (
         <form
           onSubmit={handleSaveProfile}
-          className="max-w-xl rounded-2xl border border-slate-200 bg-white p-6 space-y-4 dark:border-slate-800 dark:bg-slate-900"
+          className="max-w-xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 space-y-5 dark:border-slate-800 dark:bg-slate-900"
         >
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
             Profile &amp; Shipping Address
@@ -622,9 +669,172 @@ export default function AccountPage() {
             {savingProfile ? 'Saving...' : 'Save Changes'}
           </button>
         </form>
+      ) : tab === 'addresses' ? (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setSavingAddress(true)
+              try {
+                if (addressForm.id) {
+                  await api.updateAddress(addressForm.id, addressForm)
+                  notify('Shipping address updated')
+                } else {
+                  await api.createAddress(addressForm)
+                  notify('Shipping address added')
+                }
+                setAddressForm({
+                  id: null, label: 'HOME', recipientName: '', phone: '', houseNumber: '',
+                  street: '', addressLine2: '', city: '', state: '', stateCode: '29', zipCode: '', country: 'India', isDefault: false,
+                })
+                const list = await api.getMyAddresses().catch(() => [])
+                setAddresses(Array.isArray(list) ? list : [])
+              } catch (err) {
+                notify(err.message || 'Failed to save address', 'error')
+              } finally {
+                setSavingAddress(false)
+              }
+            }}
+            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3.5 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              {addressForm.id ? 'Edit Shipping Address' : 'Add Shipping Address'}
+            </h2>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required placeholder="Label (Home/Work)" value={addressForm.label}
+                onChange={(e) => setAddressForm((f) => ({ ...f, label: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <input type="text" required placeholder="Phone (+91...)" value={addressForm.phone}
+                onChange={(e) => setAddressForm((f) => ({ ...f, phone: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            </div>
+            <input type="text" required placeholder="Full recipient name" value={addressForm.recipientName || ''}
+              onChange={(e) => setAddressForm((f) => ({ ...f, recipientName: e.target.value }))}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            <div className="grid grid-cols-3 gap-2">
+              <input type="text" required placeholder="Street / Locality" value={addressForm.street || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, street: e.target.value }))}
+                className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <input type="text" placeholder="Flat / No." value={addressForm.houseNumber || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, houseNumber: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required placeholder="City" value={addressForm.city || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, city: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <input type="text" required placeholder="State (e.g. Karnataka)" value={addressForm.state || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, state: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required pattern="^(0[1-9]|[12][0-9]|3[0-8]|97)$" placeholder="GST State Code (e.g. 29)" value={addressForm.stateCode || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, stateCode: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <input type="text" required pattern="^[1-9][0-9]{5}$" placeholder="6-digit PIN" value={addressForm.zipCode || ''}
+                onChange={(e) => setAddressForm((f) => ({ ...f, zipCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={Boolean(addressForm.isDefault)}
+                onChange={(e) => setAddressForm((f) => ({ ...f, isDefault: e.target.checked }))} />
+              Set as default checkout address
+            </label>
+            <button type="submit" disabled={savingAddress}
+              className="w-full rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer">
+              {savingAddress ? 'Saving...' : addressForm.id ? 'Update Address' : 'Save Address'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3.5">
+            {addresses.length === 0 ? (
+              <EmptyState icon={Package} title="No saved shipping addresses"
+                description="Add multiple delivery addresses for one-click checkout and Cash on Delivery PIN verification." />
+            ) : (
+              addresses.map((a) => (
+                <div key={a.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="text-xs space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">{a.label}</span>
+                      {a.isDefault && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          Default
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{a.recipientName || a.fullName || 'Recipient'} · {a.phone || '—'}</p>
+                    <p className="text-slate-500 dark:text-slate-400">
+                      {a.houseNumber ? `${a.houseNumber}, ` : ''}{a.street}{a.city ? `, ${a.city}` : ''}{a.state ? `, ${a.state}` : ''} — {a.zipCode}
+                    </p>
+                  </div>
+                  <div className="flex gap-2 text-xs">
+                    {!a.isDefault && (
+                      <button type="button" onClick={async () => {
+                        try {
+                          const list = await api.setDefaultAddress(a.id)
+                          setAddresses(Array.isArray(list) ? list : [])
+                          notify('Default address updated')
+                        } catch (err) { notify(err.message, 'error') }
+                      }} className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold hover:bg-slate-50 dark:border-slate-700 cursor-pointer">
+                        Make Default
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setAddressForm({ ...a })}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-blue-600 dark:border-slate-700 cursor-pointer">
+                      Edit
+                    </button>
+                    <button type="button" onClick={async () => {
+                      try {
+                        const list = await api.deleteAddress(a.id)
+                        setAddresses(Array.isArray(list) ? list : [])
+                        notify('Address removed', 'info')
+                      } catch (err) { notify(err.message, 'error') }
+                    }} className="rounded-lg border border-rose-200 px-2.5 py-1 font-semibold text-rose-600 dark:border-rose-900 cursor-pointer">
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      ) : tab === 'alerts' ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Back-in-Stock Subscriptions ({restockAlerts.length})
+            </h2>
+            <button type="button" onClick={() => api.getMyRestockAlerts().then((l) => setRestockAlerts(Array.isArray(l) ? l : []))}
+              className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold dark:border-slate-700 cursor-pointer">
+              Refresh
+            </button>
+          </div>
+          {restockAlerts.length === 0 ? (
+            <EmptyState icon={RefreshCw} title="No restock alerts active"
+              description="Click 'Stock Alert' on any product page to receive automatic in-app and email alerts when inventory replenishes." />
+          ) : (
+            restockAlerts.map((al) => (
+              <div key={al.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-slate-900">
+                <div>
+                  <Link to={`/products/${al.productId}`} className="font-display text-sm font-bold text-slate-900 hover:text-blue-600 dark:text-white">
+                    {al.productName || `Product #${al.productId}`}
+                  </Link>
+                  <p className="text-slate-500">SKU: {al.productSku || `#${al.productId}`} · Status: <strong>{al.status}</strong></p>
+                </div>
+                <button type="button" onClick={async () => {
+                  await api.unsubscribeRestockAlert(al.productId)
+                  setRestockAlerts((prev) => prev.filter((x) => x.productId !== al.productId))
+                  notify('Restock alert removed', 'info')
+                }} className="rounded-full border border-rose-200 px-3 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 cursor-pointer">
+                  Unsubscribe
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
             <div className="relative flex-1 max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -716,7 +926,7 @@ export default function AccountPage() {
                   key={order.id}
                   className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
                     <div>
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -752,7 +962,7 @@ export default function AccountPage() {
                         </p>
                       )}
                       {order.refundError && refundFailed && (
-                        <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                        <p className="mt-1 max-w-2xl break-words text-xs font-medium text-rose-600 dark:text-rose-400">
                           Refund Error: {order.refundError}
                         </p>
                       )}
@@ -826,6 +1036,36 @@ export default function AccountPage() {
                         </button>
                       )}
 
+                      {order.status === 'DELIVERED' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const firstLine = (order.orderLines || [])[0]
+                              setReturnTarget(order)
+                              setReturnForm({
+                                orderLineId: firstLine ? String(firstLine.id) : '',
+                                quantity: 1,
+                                resolutionType: 'REFUND',
+                                reasonCode: 'DEFECTIVE_OR_DAMAGED',
+                                reasonDetails: '',
+                                evidenceUrl: '',
+                              })
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Request Return
+                          </button>
+                          <Link
+                            to="/returns"
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            Track Returns
+                          </Link>
+                        </>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => toggleOrderDetails(order.id)}
@@ -880,7 +1120,7 @@ export default function AccountPage() {
                   )}
 
                   {expanded && (
-                    <div className="border-t border-slate-200 bg-slate-50/40 p-5 space-y-4 dark:border-slate-800 dark:bg-slate-950/30">
+                    <div className="border-t border-slate-200 bg-slate-50/40 p-5 sm:p-6 space-y-5 dark:border-slate-800 dark:bg-slate-950/30">
                       <div>
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                           Order Items
@@ -918,14 +1158,17 @@ export default function AccountPage() {
                         </div>
                         {(() => {
                           const eligibleForInvoice =
-                            ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) ||
-                            (order.status === 'CANCELLED' && order.refundStatus === 'REFUNDED' && Boolean(order.refundId))
+                            (order.paymentMethod !== 'COD' || Boolean(order.codCollectedAt)) &&
+                            (['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) ||
+                            (order.status === 'CANCELLED' && order.refundStatus === 'REFUNDED' && Boolean(order.refundId)))
                           const eligibleForCreditNote =
                             order.refundStatus === 'REFUNDED' && Boolean(order.refundId)
                           if (!eligibleForInvoice) {
                             return (
                               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                                GST invoice will be available once payment is confirmed.
+                                {order.paymentMethod === 'COD' && !order.codCollectedAt
+                                  ? 'GST invoice will be issued once Cash on Delivery payment is collected.'
+                                  : 'GST invoice will be available once payment is confirmed.'}
                               </p>
                             )
                           }
@@ -976,7 +1219,7 @@ export default function AccountPage() {
                         {payments.length === 0 ? (
                           <p className="mt-1 text-xs text-slate-500">No payment records linked.</p>
                         ) : (
-                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                             {payments.map((pay) => {
                               const payBadgeMeta = getPaymentDisplayMeta(pay)
                               const isActivePayment = (order.paymentId != null && pay.id === order.paymentId)
@@ -985,7 +1228,7 @@ export default function AccountPage() {
                               return (
                                 <div
                                   key={pay.id}
-                                  className={`rounded-xl border bg-white p-3 text-xs dark:bg-slate-900 ${
+                                  className={`rounded-xl border bg-white p-3.5 sm:p-4 text-xs dark:bg-slate-900 ${
                                     isActivePayment
                                       ? 'border-emerald-200 dark:border-emerald-900/70'
                                       : 'border-slate-200 dark:border-slate-800'
@@ -1041,6 +1284,103 @@ export default function AccountPage() {
               )
             })
           )}
+        </div>
+      )}
+
+      {returnTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setSubmittingReturn(true)
+              try {
+                const res = await api.createReturnRequest({
+                  orderId: returnTarget.id,
+                  orderLineId: Number(returnForm.orderLineId),
+                  quantity: Number(returnForm.quantity || 1),
+                  resolutionType: returnForm.resolutionType,
+                  reasonCode: returnForm.reasonCode,
+                  reasonDetails: returnForm.reasonDetails.trim(),
+                  evidenceUrl: returnForm.evidenceUrl || undefined,
+                })
+                notify(`Return RMA ${res.rmaNumber} submitted!`)
+                setReturnTarget(null)
+              } catch (err) {
+                notify(err.message || 'Unable to submit return request.', 'error')
+              } finally {
+                setSubmittingReturn(false)
+              }
+            }}
+            className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Request Return / Replacement — {returnTarget.reference}
+            </h2>
+            <select
+              required
+              value={returnForm.orderLineId}
+              onChange={(e) => setReturnForm((f) => ({ ...f, orderLineId: e.target.value }))}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              {(returnTarget.orderLines || []).map((l) => (
+                <option key={l.id} value={l.id}>{l.productName} (Qty {l.quantity})</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" min="1" step="1" required value={returnForm.quantity}
+                onChange={(e) => setReturnForm((f) => ({ ...f, quantity: e.target.value }))}
+                placeholder="Qty" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <select value={returnForm.resolutionType}
+                onChange={(e) => setReturnForm((f) => ({ ...f, resolutionType: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                <option value="REFUND">Refund</option>
+                <option value="REPLACEMENT">Replacement</option>
+                <option value="EXCHANGE">Exchange</option>
+              </select>
+              <select value={returnForm.reasonCode}
+                onChange={(e) => setReturnForm((f) => ({ ...f, reasonCode: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                <option value="DEFECTIVE_OR_DAMAGED">Defective / Damaged</option>
+                <option value="WRONG_ITEM_DELIVERED">Wrong Item</option>
+                <option value="MISSING_PARTS_OR_ACCESSORIES">Missing Parts</option>
+                <option value="SIZE_OR_COMPATIBILITY_MISMATCH">Compatibility Issue</option>
+                <option value="QUALITY_NOT_AS_EXPECTED">Quality Issue</option>
+                <option value="NO_LONGER_NEEDED">No Longer Needed</option>
+              </select>
+            </div>
+            <textarea rows={3} placeholder="Describe the issue clearly..." value={returnForm.reasonDetails}
+              onChange={(e) => setReturnForm((f) => ({ ...f, reasonDetails: e.target.value }))}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Optional Evidence Photo (JPG/PNG/WebP, max 5 MB)
+              </label>
+              <input type="file" accept="image/jpeg,image/png,image/webp"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0]
+                  if (!f) return
+                  setUploadingEvidence(true)
+                  try {
+                    const up = await api.uploadReturnEvidence(f)
+                    setReturnForm((rf) => ({ ...rf, evidenceUrl: up.url }))
+                    notify('Evidence photo uploaded')
+                  } catch (err) { notify(err.message, 'error') } finally { setUploadingEvidence(false) }
+                }}
+                className="mt-1 text-xs" />
+              {uploadingEvidence && <p className="text-[11px] text-blue-600">Uploading photo...</p>}
+              {returnForm.evidenceUrl && <p className="text-[11px] text-emerald-600">Attached: {returnForm.evidenceUrl}</p>}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setReturnTarget(null)}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold dark:border-slate-700 cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={submittingReturn || uploadingEvidence}
+                className="rounded-full bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer">
+                {submittingReturn ? 'Submitting...' : 'Submit Return Request'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -92,9 +92,9 @@ export default function CartDrawer() {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
           {cartError && (
-            <div className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
+            <div className="mb-4 flex items-start justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
               <div className="flex items-start gap-2">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{cartError}</span>
@@ -113,11 +113,11 @@ export default function CartDrawer() {
           )}
 
           {cartNotices.length > 0 && (
-            <div className="mb-3 space-y-1.5">
+            <div className="mb-4 space-y-2">
               {cartNotices.map((n, idx) => (
                 <div
                   key={`${n.code}-${n.productId}-${idx}`}
-                  className="flex items-start justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  className="flex items-start justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
                 >
                   <span>{n.message}</span>
                   {typeof dismissCartNotice === 'function' && (

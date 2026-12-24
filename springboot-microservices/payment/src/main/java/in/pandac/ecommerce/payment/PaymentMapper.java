@@ -44,7 +44,10 @@ public class PaymentMapper {
                 payment.getRefundAmount(),
                 payment.getRefundStatus(),
                 payment.getRefundError(),
-                payment.getRefundInitiatedAt()
+                payment.getRefundInitiatedAt(),
+                payment.getCollectedAt(),
+                payment.getCollectedBy(),
+                payment.getCollectionReference()
         );
     }
 }

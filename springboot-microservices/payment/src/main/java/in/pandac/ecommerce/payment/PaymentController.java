@@ -59,6 +59,28 @@ public class PaymentController {
         return ResponseEntity.ok(service.findById(id, requesterId, requesterRole));
     }
 
+    @PostMapping("/order/{orderId}/cod-collect")
+    public ResponseEntity<PaymentResponse> collectCodPayment(
+            @PathVariable Integer orderId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String ref = body != null ? body.get("collectionReference") : null;
+        return ResponseEntity.ok(service.collectCodPayment(orderId, requesterId, requesterRole, ref));
+    }
+
+    @PostMapping("/order/{orderId}/cod-cancel")
+    public ResponseEntity<PaymentResponse> cancelCodPayment(
+            @PathVariable Integer orderId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(service.cancelUncollectedCodPayment(orderId, reason, requesterId, requesterRole));
+    }
+
     @PostMapping("/{id}/refund")
     public ResponseEntity<PaymentResponse> refundPayment(
             @PathVariable Integer id,

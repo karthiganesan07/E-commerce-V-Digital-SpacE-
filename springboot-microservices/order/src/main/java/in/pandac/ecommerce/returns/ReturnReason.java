@@ -1,0 +1,10 @@
+package in.pandac.ecommerce.returns;
+
+public enum ReturnReason {
+    DEFECTIVE_OR_DAMAGED,
+    WRONG_ITEM_DELIVERED,
+    MISSING_PARTS_OR_ACCESSORIES,
+    SIZE_OR_COMPATIBILITY_MISMATCH,
+    QUALITY_NOT_AS_EXPECTED,
+    NO_LONGER_NEEDED
+}

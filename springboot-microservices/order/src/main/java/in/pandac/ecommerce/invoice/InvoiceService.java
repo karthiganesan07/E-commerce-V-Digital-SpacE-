@@ -392,6 +392,11 @@ public class InvoiceService {
 
     private void ensureInvoiceEligible(Order order) {
         OrderStatus status = order.getStatus();
+        if (order.getPaymentMethod() == in.pandac.ecommerce.order.PaymentMethod.COD
+                && order.getCodCollectedAt() == null) {
+            throw new BusinessException(
+                    "Invoice can only be generated for Cash on Delivery orders after cash collection is recorded.");
+        }
         if (status != null && SETTLED_STATUSES.contains(status)) {
             return;
         }
@@ -409,6 +414,25 @@ public class InvoiceService {
                         + (order.getRefundStatus() != null ? order.getRefundStatus() : "NONE")
                         + ")."
         );
+    }
+
+    public PdfDownload getOrCreateInvoicePdfForOrderInternal(Integer orderId) {
+        InvoiceResponse inv = getOrCreateInvoice(orderId, null, "ADMIN");
+        return getInvoicePdf(inv.id(), null, "ADMIN");
+    }
+
+    public Optional<PdfDownload> findOrCreateCreditNotePdfForOrderInternal(Integer orderId) {
+        List<CreditNote> existing = creditNoteRepository.findAllByOrderIdOrderByIssuedDateDesc(orderId);
+        if (!existing.isEmpty()) {
+            return Optional.of(getCreditNotePdf(existing.get(0).getId(), null, "ADMIN"));
+        }
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order != null && "REFUNDED".equalsIgnoreCase(order.getRefundStatus())
+                && order.getRefundId() != null && !order.getRefundId().isBlank()) {
+            CreditNoteResponse cn = getOrCreateCreditNote(orderId, "Order refund", null, "ADMIN");
+            return Optional.of(getCreditNotePdf(cn.id(), null, "ADMIN"));
+        }
+        return Optional.empty();
     }
 
     private List<InvoiceResponse> hydrateInvoices(List<Invoice> invoices) {
@@ -549,8 +573,11 @@ public class InvoiceService {
     }
 
     private String formatBillingAddress(Order order, CustomerResponse customer) {
+        String fullName = order.getShippingFullName();
         String street = order.getShippingStreet();
         String house = order.getShippingHouseNumber();
+        String city = order.getShippingCity();
+        String state = order.getShippingState();
         String zip = order.getShippingZipCode();
         if ((street == null || street.isBlank()) && customer != null && customer.address() != null) {
             street = customer.address().street();
@@ -558,8 +585,11 @@ public class InvoiceService {
             zip = customer.address().zipCode();
         }
         List<String> parts = new ArrayList<>();
+        if (fullName != null && !fullName.isBlank()) parts.add(fullName.trim());
         if (house != null && !house.isBlank()) parts.add(house.trim());
         if (street != null && !street.isBlank()) parts.add(street.trim());
+        if (city != null && !city.isBlank()) parts.add(city.trim());
+        if (state != null && !state.isBlank()) parts.add(state.trim());
         if (zip != null && !zip.isBlank()) parts.add(zip.trim());
         return parts.isEmpty() ? null : String.join(", ", parts);
     }

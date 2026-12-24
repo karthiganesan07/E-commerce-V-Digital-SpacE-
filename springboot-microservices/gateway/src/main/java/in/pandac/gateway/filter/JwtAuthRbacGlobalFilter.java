@@ -24,6 +24,7 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
     public static final String HEADER_USER_ID = "X-User-Id";
     public static final String HEADER_USER_EMAIL = "X-User-Email";
     public static final String HEADER_USER_ROLE = "X-User-Role";
+    public static final String HEADER_USER_VERIFIED = "X-User-Verified";
     public static final String HEADER_INTERNAL_TOKEN = "X-Internal-Service-Token";
 
     private final JwtTokenVerifier verifier;
@@ -67,6 +68,7 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
                     h.remove(HEADER_USER_ID);
                     h.remove(HEADER_USER_EMAIL);
                     h.remove(HEADER_USER_ROLE);
+                    h.remove(HEADER_USER_VERIFIED);
                     h.remove(HEADER_INTERNAL_TOKEN);
                 });
 
@@ -171,6 +173,7 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
             h.set(HEADER_USER_ID, user.userId());
             h.set(HEADER_USER_EMAIL, user.email());
             h.set(HEADER_USER_ROLE, user.role());
+            h.set(HEADER_USER_VERIFIED, String.valueOf(user.emailVerified()));
         });
     }
 
@@ -199,10 +202,14 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private boolean isInternalOnlyEndpoint(HttpMethod method, String path) {
+        if (path != null && path.startsWith("/api/v1/internal/")) {
+            return true;
+        }
         return method == HttpMethod.POST
                 && ("/api/v1/products/purchase".equals(path)
                     || "/api/v1/products/restore-stock".equals(path)
                     || "/api/v1/coupons/redeem".equals(path)
+                    || "/api/v1/bulk-pricing/quote".equals(path)
                     || (path.startsWith("/api/v1/orders/") && path.endsWith("/payment-result")));
     }
 
@@ -215,6 +222,9 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
                 return true;
             }
             if ("/api/v1/categories".equals(path) || path.startsWith("/api/v1/categories/")) {
+                return true;
+            }
+            if (path.startsWith("/api/v1/bulk-pricing/product/")) {
                 return true;
             }
             if ("/api/v1/ai/recommendations".equals(path)) {
@@ -231,6 +241,9 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
             if ("/api/v1/payments/razorpay/webhook".equals(path)) {
                 return true;
             }
+            if ("/api/v1/orders/cod-eligibility".equals(path)) {
+                return true;
+            }
         }
         return false;
     }
@@ -242,7 +255,7 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
         if (method == HttpMethod.GET && "/api/v1/products/low-stock".equals(path)) {
             return true;
         }
-        // Customer management (except /me)
+        // Customer management (except /me and /me/**)
         if ("/api/v1/customers".equals(path)
                 || (path.startsWith("/api/v1/customers/") && !path.startsWith("/api/v1/customers/me"))) {
             return true;
@@ -255,8 +268,17 @@ public class JwtAuthRbacGlobalFilter implements GlobalFilter, Ordered {
         if (path.startsWith("/api/v1/categories") && method != HttpMethod.GET) {
             return true;
         }
+        // Bulk pricing CRUD (public preview GET /product/** already permitted above)
+        if (path.startsWith("/api/v1/bulk-pricing") && !path.startsWith("/api/v1/bulk-pricing/product/")) {
+            return true;
+        }
         // Coupon CRUD (except POST /validate)
         if (path.startsWith("/api/v1/coupons") && !"/api/v1/coupons/validate".equals(path)) {
+            return true;
+        }
+        // Returns admin endpoints (list-all GET /api/v1/returns and /admin/**)
+        if ((method == HttpMethod.GET && "/api/v1/returns".equals(path))
+                || path.startsWith("/api/v1/returns/admin/")) {
             return true;
         }
         // Orders: list all (GET /orders) or status update (PATCH /orders/{id}/status)

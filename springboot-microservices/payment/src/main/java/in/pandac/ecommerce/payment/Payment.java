@@ -87,6 +87,14 @@ public class Payment {
 
     private LocalDateTime refundedAt;
 
+    private LocalDateTime collectedAt;
+
+    @Column(length = 128)
+    private String collectedBy;
+
+    @Column(length = 128)
+    private String collectionReference;
+
     @CreatedDate
     @Column(updatable = false, nullable = false)
     private LocalDateTime createdDate;

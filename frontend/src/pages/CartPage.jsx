@@ -65,7 +65,93 @@ export default function CartPage() {
     street: user?.address?.street || '',
     houseNumber: user?.address?.houseNumber || '',
     zipCode: user?.address?.zipCode || '',
+    fullName: user ? `${user.firstname || ''} ${user.lastname || ''}`.trim() : '',
+    phone: '',
+    city: '',
+    state: '',
+    country: 'India',
+    landmark: '',
   })
+  const [savedAddresses, setSavedAddresses] = useState([])
+  const [selectedAddressId, setSelectedAddressId] = useState('')
+  const [codElig, setCodElig] = useState(null)
+  const [codConfirmed, setCodConfirmed] = useState(false)
+  const [resendingVerify, setResendingVerify] = useState(false)
+
+  useEffect(() => {
+    if (!isAuthenticated || typeof api.getMyAddresses !== 'function') {
+      setSavedAddresses([])
+      return
+    }
+    api.getMyAddresses()
+      .then((list) => {
+        const arr = Array.isArray(list) ? list : []
+        setSavedAddresses(arr)
+        const def = arr.find((a) => a.isDefault) || arr[0]
+        if (def) {
+          setSelectedAddressId(def.id)
+          setShipping((cur) => cur.street ? cur : {
+            street: def.street || '',
+            houseNumber: def.houseNumber || '',
+            zipCode: def.zipCode || '',
+            fullName: def.recipientName || def.fullName || '',
+            phone: def.phone || '',
+            city: def.city || '',
+            state: def.state || '',
+            country: def.country || 'India',
+            landmark: def.addressLine2 || def.landmark || '',
+          })
+        }
+      })
+      .catch(() => {})
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    if (!isAuthenticated || paymentMethod !== 'COD' || cart.length === 0 || typeof api.checkCodEligibility !== 'function') {
+      setCodElig(null)
+      return
+    }
+    let mounted = true
+    api.checkCodEligibility({
+      amount: Math.max(0, Number(cartSubtotal) - (couponPreview?.valid ? Number(couponPreview.discountAmount || 0) : 0)),
+      zipCode: shipping.zipCode || '',
+      productIds: cart.map((c) => c.productId),
+    })
+      .then((res) => mounted && setCodElig(res))
+      .catch(() => mounted && setCodElig(null))
+    return () => {
+      mounted = false
+    }
+  }, [isAuthenticated, paymentMethod, shipping.zipCode, cart, cartSubtotal, couponPreview])
+
+  function applySavedAddress(addr) {
+    if (!addr) return
+    setSelectedAddressId(addr.id)
+    setShipping({
+      street: addr.street || '',
+      houseNumber: addr.houseNumber || '',
+      zipCode: addr.zipCode || '',
+      fullName: addr.recipientName || addr.fullName || '',
+      phone: addr.phone || '',
+      city: addr.city || '',
+      state: addr.state || '',
+      country: addr.country || 'India',
+      landmark: addr.addressLine2 || addr.landmark || '',
+    })
+  }
+
+  async function handleResendVerifyEmail() {
+    if (resendingVerify) return
+    setResendingVerify(true)
+    try {
+      const res = await api.resendMyVerification()
+      notify(res?.message || 'Verification email dispatched.')
+    } catch (err) {
+      notify(err.message || 'Unable to resend verification email right now.', 'error')
+    } finally {
+      setResendingVerify(false)
+    }
+  }
 
   const [submitting, setSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState(null)
@@ -253,14 +339,21 @@ export default function CartPage() {
         })),
         couponCode: couponPreview?.valid ? couponPreview.code : undefined,
         shippingAddress:
-          shipping.street || shipping.houseNumber || shipping.zipCode
+          shipping.street || shipping.houseNumber || shipping.zipCode || shipping.fullName
             ? {
                 street: shipping.street.trim(),
                 houseNumber: shipping.houseNumber.trim(),
                 zipCode: shipping.zipCode.trim(),
+                fullName: shipping.fullName?.trim() || undefined,
+                phone: shipping.phone?.trim() || undefined,
+                city: shipping.city?.trim() || undefined,
+                state: shipping.state?.trim() || undefined,
+                country: shipping.country?.trim() || undefined,
+                landmark: shipping.landmark?.trim() || undefined,
               }
             : undefined,
         simulateFailure,
+        codConfirmed: paymentMethod === 'COD' ? codConfirmed : false,
       }
 
       const order = await api.createOrder(payload, idemKeyRef.current)
@@ -388,7 +481,7 @@ export default function CartPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
@@ -425,7 +518,7 @@ export default function CartPage() {
         </ol>
       </div>
 
-      <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-4 py-3 studio-surface dark:border-slate-800 dark:bg-slate-900">
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 studio-surface dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2 text-xs">
           {remainingFreeShip > 0 ? (
             <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
@@ -448,8 +541,8 @@ export default function CartPage() {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-4">
+      <div className="mt-7 grid gap-8 lg:gap-10 lg:grid-cols-12">
+        <div className="lg:col-span-7 space-y-5">
           {cartError && (
             <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
               <div className="flex items-start gap-2">
@@ -496,10 +589,13 @@ export default function CartPage() {
           <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
             {cart.map((item) => {
               const live = products.find((p) => p.id === item.productId)
-              const unitPrice = live ? getEffectivePrice(live) : getEffectivePrice(item)
+              const baseUnit = live ? getEffectivePrice(live) : getEffectivePrice(item)
+              const unitPrice = item.bulkUnitPrice != null && Number(item.bulkUnitPrice) < baseUnit
+                ? Number(item.bulkUnitPrice)
+                : baseUnit
               const stock = live ? Number(live.availableQuantity) : item.quantity
               return (
-                <div key={item.productId} className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4">
+                <div key={item.productId} className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 sm:p-5">
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                     <img
                       src={getProductImage(live || item)}
@@ -517,6 +613,11 @@ export default function CartPage() {
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {formatCurrency(unitPrice)} each · {stock} available
                       </p>
+                      {Number(item.lineBulkSavings) > 0 && (
+                        <span className="mt-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          {item.appliedBulkRuleName || 'Bulk Tier'}: -{formatCurrency(item.lineBulkSavings)}
+                        </span>
+                      )}
                       <div className="mt-2.5 flex flex-wrap items-center gap-3">
                         <div className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
                           <button
@@ -560,7 +661,7 @@ export default function CartPage() {
           </div>
 
           {isAuthenticated && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 Coupon Code
@@ -623,11 +724,28 @@ export default function CartPage() {
           ) : (
             <form
               onSubmit={handleCheckout}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-5"
+              className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-5"
             >
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                 Checkout Details
               </h2>
+
+              {user?.emailVerified === false && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  <p className="font-bold">Email Verification Required for Checkout</p>
+                  <p className="mt-0.5 text-[11px] opacity-90">
+                    Please verify your registered email before placing orders.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={resendingVerify}
+                    onClick={handleResendVerifyEmail}
+                    className="mt-2 rounded-full bg-amber-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    {resendingVerify ? 'Sending...' : 'Resend Verification Email'}
+                  </button>
+                </div>
+              )}
 
               {checkoutError && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
@@ -647,9 +765,50 @@ export default function CartPage() {
               )}
 
               <div>
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Shipping Address
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Shipping Address
+                  </p>
+                  {savedAddresses.length > 0 && (
+                    <Link to="/account" className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                      Manage Address Book
+                    </Link>
+                  )}
+                </div>
+                {savedAddresses.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {savedAddresses.map((addr) => (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => applySavedAddress(addr)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          selectedAddressId === addr.id
+                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {addr.label || 'Saved'} · {addr.zipCode}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    placeholder="Full name"
+                    value={shipping.fullName || ''}
+                    onChange={(e) => setShipping((s) => ({ ...s, fullName: e.target.value }))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Phone"
+                    value={shipping.phone || ''}
+                    onChange={(e) => setShipping((s) => ({ ...s, phone: e.target.value }))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input
                     type="text"
@@ -666,13 +825,29 @@ export default function CartPage() {
                     className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
-                <input
-                  type="text"
-                  placeholder="ZIP / Postal code"
-                  value={shipping.zipCode}
-                  onChange={(e) => setShipping((s) => ({ ...s, zipCode: e.target.value }))}
-                  className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    placeholder="City"
+                    value={shipping.city || ''}
+                    onChange={(e) => setShipping((s) => ({ ...s, city: e.target.value }))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="State"
+                    value={shipping.state || ''}
+                    onChange={(e) => setShipping((s) => ({ ...s, state: e.target.value }))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="ZIP / Postal code"
+                    value={shipping.zipCode}
+                    onChange={(e) => setShipping((s) => ({ ...s, zipCode: e.target.value }))}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
               </div>
 
               <div>
@@ -719,6 +894,34 @@ export default function CartPage() {
                   <p className="mt-1 text-[11px] opacity-85">
                     Creates a verified backend Razorpay order in INR, opens Razorpay Checkout (UPI, Cards, NetBanking), and validates HMAC-SHA256 signatures server-side before confirming.
                   </p>
+                </div>
+              ) : paymentMethod === 'COD' ? (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-700 dark:bg-slate-800/70">
+                  {codElig && !codElig.eligible ? (
+                    <div className="text-rose-700 dark:text-rose-300 space-y-1">
+                      <p className="font-bold">Cash on Delivery Unavailable:</p>
+                      {(codElig.reasons || []).map((r, i) => (
+                        <p key={i} className="text-[11px]">• {r}</p>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                        Cash on Delivery eligible ({codElig?.activeUnpaidCodOrders ?? 0}/{codElig?.maxActiveUnpaidCodOrders ?? 2} active COD orders used)
+                      </p>
+                      <label className="flex items-start gap-2 cursor-pointer text-slate-700 dark:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={codConfirmed}
+                          onChange={(e) => setCodConfirmed(e.target.checked)}
+                          className="mt-0.5"
+                        />
+                        <span className="text-[11px]">
+                          I confirm Cash on Delivery ({formatCurrency(estimatedTotal)} payable upon delivery; invoice issues once collected).
+                        </span>
+                      </label>
+                    </>
+                  )}
                 </div>
               ) : (
                 <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 cursor-pointer">
@@ -776,6 +979,12 @@ export default function CartPage() {
                   <span>Subtotal</span>
                   <span className="tabular-nums">{formatCurrency(cartSubtotal)}</span>
                 </div>
+                {Number(store.cartMeta?.bulkDiscountTotal) > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>Bulk Quantity Savings (incl. above)</span>
+                    <span className="tabular-nums">-{formatCurrency(store.cartMeta.bulkDiscountTotal)}</span>
+                  </div>
+                )}
                 {discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                     <span>Discount ({couponPreview.code})</span>
@@ -803,7 +1012,7 @@ export default function CartPage() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (paymentMethod === 'COD' && (!codConfirmed || (codElig && !codElig.eligible)))}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-slate-900 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-600 disabled:opacity-50 dark:bg-blue-600 cursor-pointer"
               >
                 {submitting

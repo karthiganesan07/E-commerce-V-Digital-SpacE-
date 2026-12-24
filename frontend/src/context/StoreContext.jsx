@@ -50,6 +50,9 @@ function mapServerCartItem(item) {
     priceChanged: Boolean(item.priceChanged),
     previousPrice: item.previousPrice != null ? Number(item.previousPrice) : null,
     savedForLater: Boolean(item.savedForLater),
+    bulkUnitPrice: Number(item.bulkUnitPrice ?? item.effectivePrice ?? item.price ?? 0),
+    lineBulkSavings: Number(item.lineBulkSavings ?? 0),
+    appliedBulkRuleName: item.appliedBulkRuleName || null,
   }
 }
 
@@ -792,20 +795,38 @@ export function StoreProvider({ children }) {
   )
 
   const toggleRestockWatch = useCallback(
-    (productOrId) => {
+    async (productOrId) => {
       const id = typeof productOrId === 'object' ? Number(productOrId?.id) : Number(productOrId)
       const label = typeof productOrId === 'object' && productOrId?.name ? productOrId.name : `item #${id}`
       if (!Number.isFinite(id)) return
+      const already = restockWatchIds.includes(id)
+      if (isAuthenticated && typeof api.subscribeRestockAlert === 'function') {
+        try {
+          if (already) {
+            await api.unsubscribeRestockAlert(id)
+            setRestockWatchIds((prev) => prev.filter((x) => x !== id))
+            notify(`Removed stock alert for ${label}`, 'info')
+          } else {
+            await api.subscribeRestockAlert(id, { notifyInApp: true, notifyEmail: true })
+            setRestockWatchIds((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 40))
+            notify(`Back-in-stock alert active for ${label}`)
+          }
+          return
+        } catch (err) {
+          notify(err.message || 'Unable to update restock alert', 'error')
+          return
+        }
+      }
       setRestockWatchIds((prev) => {
         if (prev.includes(id)) {
           notify(`Removed stock alert for ${label}`, 'info')
           return prev.filter((x) => x !== id)
         }
-        notify(`Stock alert saved for ${label}`)
+        notify(`Stock alert saved locally for ${label}`)
         return [id, ...prev].slice(0, 40)
       })
     },
-    [notify]
+    [isAuthenticated, restockWatchIds, notify]
   )
 
   const isWatchingRestock = useCallback(

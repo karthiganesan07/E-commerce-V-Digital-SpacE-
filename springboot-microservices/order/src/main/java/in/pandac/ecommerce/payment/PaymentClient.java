@@ -36,4 +36,20 @@ public interface PaymentClient {
             @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
             @RequestBody Map<String, String> body
     );
+
+    @PostMapping("/order/{orderId}/cod-collect")
+    PaymentGatewayResponse collectCodPayment(
+            @PathVariable("orderId") Integer orderId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
+            @RequestBody(required = false) Map<String, String> body
+    );
+
+    @PostMapping("/order/{orderId}/cod-cancel")
+    PaymentGatewayResponse cancelCodPayment(
+            @PathVariable("orderId") Integer orderId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
+            @RequestBody(required = false) Map<String, String> body
+    );
 }

@@ -54,6 +54,7 @@ public class JwtService {
         claims.put("sub", customer.getId());
         claims.put("email", customer.getEmail());
         claims.put("role", role.name());
+        claims.put("emailVerified", customer.isEffectivelyEmailVerified());
         claims.put("iat", nowSec);
         claims.put("exp", expSec);
 
@@ -74,6 +75,12 @@ public class JwtService {
 
     public String generateOpaqueRefreshToken() {
         byte[] bytes = new byte[48];
+        SECURE_RANDOM.nextBytes(bytes);
+        return URL_ENCODER.encodeToString(bytes);
+    }
+
+    public String generateSecureActionToken() {
+        byte[] bytes = new byte[32];
         SECURE_RANDOM.nextBytes(bytes);
         return URL_ENCODER.encodeToString(bytes);
     }

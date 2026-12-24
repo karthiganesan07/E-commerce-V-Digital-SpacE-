@@ -2,10 +2,12 @@ package in.pandac.ecommerce.customer;
 
 import in.pandac.ecommerce.audit.AuditLogService;
 import in.pandac.ecommerce.audit.AuditLogService.AuditLogRequest;
+import in.pandac.ecommerce.auth.AuthDtos.GenericMessageResponse;
 import in.pandac.ecommerce.auth.AuthDtos.ProfileUpdateRequest;
+import in.pandac.ecommerce.auth.AuthService;
 import in.pandac.ecommerce.exception.UnauthorizedException;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,11 +15,26 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/customers")
-@RequiredArgsConstructor
 public class CustomerController {
 
     private final CustomerService service;
     private final AuditLogService auditLogService;
+    private final AuthService authService;
+
+    public CustomerController(CustomerService service, AuditLogService auditLogService) {
+        this(service, auditLogService, null);
+    }
+
+    @Autowired
+    public CustomerController(
+            CustomerService service,
+            AuditLogService auditLogService,
+            AuthService authService
+    ) {
+        this.service = service;
+        this.auditLogService = auditLogService;
+        this.authService = authService;
+    }
 
     @GetMapping("/me")
     public ResponseEntity<CustomerResponse> getMe(
@@ -38,6 +55,19 @@ public class CustomerController {
             throw new UnauthorizedException("Authentication required.");
         }
         return ResponseEntity.ok(this.service.updateProfile(userId, request));
+    }
+
+    @PostMapping("/me/resend-verification")
+    public ResponseEntity<GenericMessageResponse> resendMyVerification(
+            @RequestHeader(value = "X-User-Id", required = false) String userId
+    ) {
+        if (userId == null || userId.isBlank()) {
+            throw new UnauthorizedException("Authentication required.");
+        }
+        if (authService == null) {
+            return ResponseEntity.ok(new GenericMessageResponse("Verification service is unavailable."));
+        }
+        return ResponseEntity.ok(authService.resendVerificationForAuthenticatedUser(userId));
     }
 
     @PostMapping

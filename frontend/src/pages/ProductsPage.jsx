@@ -269,8 +269,8 @@ export default function ProductsPage() {
   ].filter(Boolean)
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
             Live Inventory Catalog
@@ -319,9 +319,9 @@ export default function ProductsPage() {
 
       <form
         onSubmit={handleSearchSubmit}
-        className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        className="mb-7 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1 min-w-0">
             {aiMode ? (
               <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600" />
@@ -381,9 +381,9 @@ export default function ProductsPage() {
         )}
 
         {!aiMode && (
-          <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             {topCategories.length > 0 && (
-              <div className="flex flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 items-center gap-1.5">
+              <div className="flex flex-nowrap overflow-x-auto pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -421,7 +421,7 @@ export default function ProductsPage() {
             )}
 
             {visibleSubcategories.length > 0 && selectedTopCategory && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 dark:bg-slate-800/60">
                 <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                   Subcategories:
                 </span>
@@ -459,7 +459,7 @@ export default function ProductsPage() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                 Quick Picks:
               </span>
@@ -526,7 +526,7 @@ export default function ProductsPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
+            <div className="grid grid-cols-1 gap-3 sm:gap-3.5 sm:grid-cols-2 lg:grid-cols-12">
               <select
                 value={category}
                 onChange={(e) => {
@@ -535,7 +535,7 @@ export default function ProductsPage() {
                   setPage(0)
                 }}
                 aria-label="Filter by category"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="lg:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="">All Categories</option>
                 {topCategories.map((c) => (
@@ -562,7 +562,7 @@ export default function ProductsPage() {
                   setPage(0)
                 }}
                 aria-label="Filter by subcategory"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="lg:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="">All Subcategories</option>
                 {visibleSubcategories.map((c) => {
@@ -582,9 +582,9 @@ export default function ProductsPage() {
                   setBrand(e.target.value)
                   setPage(0)
                 }}
-                placeholder="Brand (e.g. Dell, NVIDIA)"
+                placeholder="Brand (Dell, ASUS...)"
                 aria-label="Filter by brand"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="lg:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
 
               <input
@@ -596,8 +596,9 @@ export default function ProductsPage() {
                   setMinPrice(e.target.value)
                   setPage(0)
                 }}
-                placeholder="Min price (₹)"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                placeholder="Min ₹"
+                aria-label="Minimum price"
+                className="lg:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
 
               <input
@@ -609,8 +610,9 @@ export default function ProductsPage() {
                   setMaxPrice(e.target.value)
                   setPage(0)
                 }}
-                placeholder="Max price (₹)"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                placeholder="Max ₹"
+                aria-label="Maximum price"
+                className="lg:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
 
               <select
@@ -620,7 +622,7 @@ export default function ProductsPage() {
                   setPage(0)
                 }}
                 aria-label="Stock filter"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="lg:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="">All Stock States</option>
                 <option value="in_stock">In Stock</option>
@@ -635,9 +637,10 @@ export default function ProductsPage() {
                   setPage(0)
                 }}
                 aria-label="Sort products"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="lg:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="featured">Featured First</option>
+                <option value="relevance">Best Match (FTS Relevance)</option>
                 <option value="popular">Popularity (Best Sellers)</option>
                 <option value="id_asc">Catalog Order</option>
                 <option value="price_asc">Price: Low to High</option>
@@ -671,7 +674,7 @@ export default function ProductsPage() {
       </form>
 
       {activeChips.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
           {activeChips.map((chip) => (
             <button
               key={chip.key}
@@ -706,7 +709,7 @@ export default function ProductsPage() {
         />
       ) : (
         <>
-          <div className="mb-4 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mb-5 flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span>
               Showing <strong className="text-slate-800 dark:text-white">{items.length}</strong> of{' '}
               <strong className="text-slate-800 dark:text-white">{pageMeta.totalElements}</strong> items
@@ -732,7 +735,7 @@ export default function ProductsPage() {
           </div>
 
           {viewMode === 'list' ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {items.map((product) => {
                 const st = getStockMeta(product.availableQuantity, product.lowStockThreshold)
                 const oos = Number(product.availableQuantity) <= 0
@@ -740,7 +743,7 @@ export default function ProductsPage() {
                 return (
                   <div
                     key={product.id}
-                    className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900"
+                    className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 transition hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900"
                   >
                     <Link
                       to={`/products/${product.id}`}
@@ -819,7 +822,7 @@ export default function ProductsPage() {
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-5 sm:gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {items.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
@@ -827,7 +830,7 @@ export default function ProductsPage() {
           )}
 
           {!aiMode && pageMeta.totalPages > 1 && (
-            <div className="mt-8 flex items-center justify-center gap-3">
+            <div className="mt-10 flex items-center justify-center gap-3">
               <button
                 type="button"
                 disabled={pageMeta.first}

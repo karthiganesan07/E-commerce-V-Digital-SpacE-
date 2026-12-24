@@ -103,6 +103,7 @@ export const CATEGORY_IMAGES = {
 
 export const PAYMENT_METHODS = [
   { value: 'RAZORPAY', label: 'Razorpay (UPI / Card / NetBanking)', hint: 'Test Mode secure checkout (INR)', badge: 'Test Mode' },
+  { value: 'COD', label: 'Cash on Delivery (COD)', hint: 'Pay on delivery (INR 199 – ₹50,000)', badge: 'Pay at Door' },
   { value: 'CREDIT_CARD', label: 'Credit Card', hint: 'Standard card processing' },
   { value: 'VISA', label: 'Visa', hint: 'Visa debit or credit' },
   { value: 'MASTER_CARD', label: 'Mastercard', hint: 'Mastercard network' },
@@ -181,6 +182,10 @@ export const PAYMENT_STATUS_META = {
     label: 'Succeeded',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
   },
+  PAYMENT_DUE_ON_DELIVERY: {
+    label: 'Due on Delivery',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+  },
   FAILED: {
     label: 'Payment Failed',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
@@ -189,6 +194,20 @@ export const PAYMENT_STATUS_META = {
     label: 'Pending',
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   },
+}
+
+export const RETURN_STATUS_META = {
+  REQUESTED: { label: 'Requested', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800' },
+  APPROVED: { label: 'Approved', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800' },
+  REJECTED: { label: 'Rejected', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800' },
+  PICKUP_SCHEDULED: { label: 'Pickup Scheduled', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800' },
+  ITEM_RECEIVED: { label: 'Item Received', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800' },
+  QC_PASSED: { label: 'QC Passed', badgeClass: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800' },
+  QC_FAILED: { label: 'QC Failed', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800' },
+  REFUND_INITIATED: { label: 'Refund Initiated', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800' },
+  REFUNDED: { label: 'Refunded', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800' },
+  REPLACEMENT_SHIPPED: { label: 'Replacement Shipped', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800' },
+  COMPLETED: { label: 'Completed', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800' },
 }
 
 const EXPLICIT_REFUND_PAYMENT_STATUSES = new Set([
@@ -215,6 +234,10 @@ export const ORDER_PAYMENT_STATUS_META = {
     label: 'Paid',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
   },
+  PAYMENT_DUE_ON_DELIVERY: {
+    label: 'Pay on Delivery (COD)',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+  },
   PENDING: {
     label: 'Payment Pending',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
@@ -239,6 +262,10 @@ export function getOrderPaymentStatus(order) {
     return refundStatus
   }
   const status = String(order?.status || '').trim().toUpperCase()
+  if (String(order?.paymentMethod || '').toUpperCase() === 'COD') {
+    if (status === 'CANCELLED' || status === 'PAYMENT_FAILED') return 'UNPAID'
+    return order?.codCollectedAt ? 'PAID' : 'PAYMENT_DUE_ON_DELIVERY'
+  }
   if (['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(status)) {
     return 'PAID'
   }

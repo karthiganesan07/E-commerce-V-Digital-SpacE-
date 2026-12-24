@@ -7,6 +7,8 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @AllArgsConstructor
 @NoArgsConstructor
@@ -23,9 +25,17 @@ public class Customer {
     @Indexed(unique = true)
     private String email;
     private Address address;
+    @Builder.Default
+    private List<SavedAddress> addresses = new ArrayList<>();
     @JsonIgnore
     private String passwordHash;
     private Role role;
+    private Boolean emailVerified;
+    private Instant emailVerifiedAt;
     private Instant createdDate;
     private Instant lastModifiedDate;
+
+    public boolean isEffectivelyEmailVerified() {
+        return emailVerified == null || emailVerified;
+    }
 }

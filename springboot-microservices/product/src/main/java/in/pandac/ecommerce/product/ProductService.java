@@ -4,14 +4,15 @@ import in.pandac.ecommerce.category.Category;
 import in.pandac.ecommerce.category.CategoryRepository;
 import in.pandac.ecommerce.exception.ConflictException;
 import in.pandac.ecommerce.exception.ProductPurchaseException;
+import in.pandac.ecommerce.restock.RestockAlertService;
 import in.pandac.ecommerce.review.ProductReviewRepository;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -24,7 +25,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ProductService {
 
@@ -33,6 +33,34 @@ public class ProductService {
     private final StockMovementLedgerRepository ledgerRepository;
     private final ProductReviewRepository reviewRepository;
     private final ProductMapper mapper;
+    private final RestockAlertService restockAlertService;
+
+    public ProductService(
+            ProductRepository repository,
+            CategoryRepository categoryRepository,
+            StockMovementLedgerRepository ledgerRepository,
+            ProductReviewRepository reviewRepository,
+            ProductMapper mapper
+    ) {
+        this(repository, categoryRepository, ledgerRepository, reviewRepository, mapper, null);
+    }
+
+    @Autowired
+    public ProductService(
+            ProductRepository repository,
+            CategoryRepository categoryRepository,
+            StockMovementLedgerRepository ledgerRepository,
+            ProductReviewRepository reviewRepository,
+            ProductMapper mapper,
+            RestockAlertService restockAlertService
+    ) {
+        this.repository = repository;
+        this.categoryRepository = categoryRepository;
+        this.ledgerRepository = ledgerRepository;
+        this.reviewRepository = reviewRepository;
+        this.mapper = mapper;
+        this.restockAlertService = restockAlertService;
+    }
 
     @Transactional
     public Integer createProduct(ProductRequest request) {
@@ -73,6 +101,7 @@ public class ProductService {
             product.setSku(sku);
         }
 
+        double previousQty = product.getAvailableQuantity();
         product.setName(request.name().trim());
         if (request.brand() != null) {
             product.setBrand(request.brand().isBlank() ? null : request.brand().trim());
@@ -100,6 +129,9 @@ public class ProductService {
         }
         product.setUpdatedAt(LocalDateTime.now());
         Product saved = repository.save(product);
+        if (restockAlertService != null) {
+            restockAlertService.notifySubscribersOnRestock(saved, previousQty, saved.getAvailableQuantity());
+        }
         return enrichSingle(saved);
     }
 
@@ -160,10 +192,14 @@ public class ProductService {
             boolean includeInactive
     ) {
         Sort sort = parseSort(sortBy);
+        List<Integer> ftsIds = resolveFullTextCandidateIds(search);
         List<Product> products = repository.findAll(
-                buildSpec(search, category, subcategory, brand, featured, minPrice, maxPrice, stock, includeInactive),
+                buildSpec(search, ftsIds, category, subcategory, brand, featured, minPrice, maxPrice, stock, includeInactive),
                 sort
         );
+        if (shouldSortByFtsRelevance(search, sortBy, ftsIds)) {
+            products = sortByFtsRank(products, ftsIds);
+        }
         return enrichList(products);
     }
 
@@ -199,19 +235,40 @@ public class ProductService {
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(100, Math.max(1, size));
-        Page<Product> result = repository.findAll(
-                buildSpec(search, category, subcategory, brand, featured, minPrice, maxPrice, stock, includeInactive),
-                PageRequest.of(safePage, safeSize, parseSort(sortBy))
+        List<Integer> ftsIds = resolveFullTextCandidateIds(search);
+        Specification<Product> spec = buildSpec(
+                search, ftsIds, category, subcategory, brand, featured, minPrice, maxPrice, stock, includeInactive
         );
-        List<ProductResponse> content = enrichList(result.getContent());
+        List<ProductResponse> content;
+        long totalElements;
+        int totalPages;
+        boolean first;
+        boolean last;
+        if (shouldSortByFtsRelevance(search, sortBy, ftsIds)) {
+            List<Product> allMatches = sortByFtsRank(repository.findAll(spec), ftsIds);
+            totalElements = allMatches.size();
+            totalPages = Math.max(1, (int) Math.ceil((double) totalElements / safeSize));
+            int fromIdx = Math.min(safePage * safeSize, allMatches.size());
+            int toIdx = Math.min(fromIdx + safeSize, allMatches.size());
+            content = enrichList(allMatches.subList(fromIdx, toIdx));
+            first = safePage == 0;
+            last = safePage >= totalPages - 1;
+        } else {
+            Page<Product> result = repository.findAll(spec, PageRequest.of(safePage, safeSize, parseSort(sortBy)));
+            content = enrichList(result.getContent());
+            totalElements = result.getTotalElements();
+            totalPages = result.getTotalPages();
+            first = result.isFirst();
+            last = result.isLast();
+        }
         return new PagedResponse<>(
                 content,
-                result.getNumber(),
-                result.getSize(),
-                result.getTotalElements(),
-                result.getTotalPages(),
-                result.isFirst(),
-                result.isLast()
+                safePage,
+                safeSize,
+                totalElements,
+                totalPages,
+                first,
+                last
         );
     }
 
@@ -273,10 +330,11 @@ public class ProductService {
                 continue;
             }
             double qty = qtyByProduct.get(product.getId());
-            product.setAvailableQuantity(product.getAvailableQuantity() + qty);
+            double previousQty = product.getAvailableQuantity();
+            product.setAvailableQuantity(previousQty + qty);
             product.setSalesCount(Math.max(0L, product.getSalesCount() - Math.max(1L, Math.round(qty))));
             product.setUpdatedAt(now);
-            repository.save(product);
+            Product saved = repository.save(product);
 
             ledgerRepository.save(StockMovementLedger.builder()
                     .orderReference(orderRef)
@@ -285,6 +343,9 @@ public class ProductService {
                     .quantity(qty)
                     .createdAt(now)
                     .build());
+            if (restockAlertService != null) {
+                restockAlertService.notifySubscribersOnRestock(saved, previousQty, saved.getAvailableQuantity());
+            }
             log.info("Stock restored orderReference={} productId={} qty={}", orderRef, product.getId(), qty);
         }
     }
@@ -320,6 +381,7 @@ public class ProductService {
 
     private Specification<Product> buildSpec(
             String search,
+            List<Integer> ftsCandidateIds,
             String category,
             String subcategory,
             String brand,
@@ -340,15 +402,21 @@ public class ProductService {
                 predicates.add(cb.isTrue(root.get("active")));
             }
             if (search != null && !search.isBlank()) {
-                String pattern = "%" + search.trim().toLowerCase() + "%";
-                predicates.add(cb.or(
+                String normalized = search.trim();
+                String pattern = "%" + normalized.toLowerCase() + "%";
+                Predicate likePredicate = cb.or(
                         cb.like(cb.lower(root.get("name")), pattern),
                         cb.like(cb.lower(cb.coalesce(root.get("brand"), "")), pattern),
                         cb.like(cb.lower(root.get("description")), pattern),
                         cb.like(cb.lower(root.get("sku")), pattern),
                         cb.like(cb.lower(cb.coalesce(catJoin.get("name"), "")), pattern),
                         cb.like(cb.lower(cb.coalesce(subJoin.get("name"), "")), pattern)
-                ));
+                );
+                if (ftsCandidateIds != null && !ftsCandidateIds.isEmpty()) {
+                    predicates.add(cb.or(root.get("id").in(ftsCandidateIds), likePredicate));
+                } else {
+                    predicates.add(likePredicate);
+                }
             }
             if (category != null && !category.isBlank() && !"all".equalsIgnoreCase(category.trim())) {
                 String trimmed = category.trim();
@@ -412,6 +480,56 @@ public class ProductService {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    private Specification<Product> buildSpec(
+            String search,
+            String category,
+            String subcategory,
+            String brand,
+            Boolean featured,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            String stock,
+            boolean includeInactive
+    ) {
+        return buildSpec(search, List.of(), category, subcategory, brand, featured, minPrice, maxPrice, stock, includeInactive);
+    }
+
+    private List<Integer> resolveFullTextCandidateIds(String search) {
+        if (search == null || search.isBlank()) {
+            return List.of();
+        }
+        String sanitized = search.trim().replaceAll("[^\\p{Alnum}\\s\\-]", " ").replaceAll("\\s+", " ").trim();
+        if (sanitized.isEmpty()) {
+            return List.of();
+        }
+        try {
+            List<Integer> ids = repository.searchFullTextIds(sanitized);
+            return ids != null ? ids : List.of();
+        } catch (Exception ex) {
+            log.debug("Fallback to LIKE specification for search='{}': {}", sanitized, ex.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private boolean shouldSortByFtsRelevance(String search, String sortBy, List<Integer> ftsIds) {
+        if (search == null || search.isBlank() || ftsIds == null || ftsIds.isEmpty()) {
+            return false;
+        }
+        return sortBy == null || sortBy.isBlank() || "relevance".equalsIgnoreCase(sortBy.trim());
+    }
+
+    private List<Product> sortByFtsRank(List<Product> products, List<Integer> rankedIds) {
+        Map<Integer, Integer> rank = new HashMap<>(rankedIds.size());
+        for (int i = 0; i < rankedIds.size(); i++) {
+            rank.putIfAbsent(rankedIds.get(i), i);
+        }
+        return products.stream()
+                .sorted(Comparator.comparingInt((Product p) -> rank.getOrDefault(p.getId(), Integer.MAX_VALUE))
+                        .thenComparing(Product::getSalesCount, Comparator.reverseOrder())
+                        .thenComparing(Product::getId))
+                .toList();
     }
 
     private Sort parseSort(String sortBy) {

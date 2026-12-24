@@ -75,9 +75,9 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 animate-fade-in">
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 animate-fade-in">
       <div className="grid overflow-hidden rounded-3xl border border-slate-200 bg-white studio-surface dark:border-slate-800 dark:bg-slate-900 lg:grid-cols-12">
-        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-blue-900 p-8 text-white">
+        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-blue-900 p-8 lg:p-10 text-white">
           <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-blue-500/20 blur-3xl" />
           <div className="pointer-events-none absolute -left-16 bottom-0 h-56 w-56 rounded-full bg-indigo-500/20 blur-3xl" />
           <div className="relative">
@@ -97,7 +97,7 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        <div className="p-6 sm:p-8 lg:col-span-7">
+        <div className="p-6 sm:p-10 lg:col-span-7">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
               <UserPlus className="h-5 w-5" />
@@ -128,7 +128,7 @@ export default function RegisterPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="reg-first" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">

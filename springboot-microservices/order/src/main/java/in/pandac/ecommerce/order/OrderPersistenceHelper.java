@@ -24,25 +24,54 @@ public class OrderPersistenceHelper {
             Order order,
             List<PurchaseResponse> purchasedProducts
     ) {
+        return savePendingOrder(order, purchasedProducts, java.util.Map.of());
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public SavedOrderWithLines savePendingOrder(
+            Order order,
+            List<PurchaseResponse> purchasedProducts,
+            java.util.Map<Integer, in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteLineResponse> bulkByProductId
+    ) {
         Order savedOrder = orderRepository.save(order);
         List<OrderLine> lines = purchasedProducts.stream()
                 .map(item -> {
-                    BigDecimal unitPrice = item.price() != null ? item.price() : BigDecimal.ZERO;
-                    BigDecimal lineTotal = unitPrice
+                    var bulkLine = bulkByProductId != null ? bulkByProductId.get(item.productId()) : null;
+                    BigDecimal baseUnitPrice = item.price() != null ? item.price() : BigDecimal.ZERO;
+                    BigDecimal effectiveUnitPrice = bulkLine != null && bulkLine.bulkUnitPrice() != null
+                            ? bulkLine.bulkUnitPrice()
+                            : baseUnitPrice;
+                    BigDecimal lineTotal = effectiveUnitPrice
                             .multiply(BigDecimal.valueOf(item.quantity()))
                             .setScale(2, RoundingMode.HALF_UP);
+                    BigDecimal lineBulkSavings = bulkLine != null && bulkLine.lineBulkSavings() != null
+                            ? bulkLine.lineBulkSavings()
+                            : BigDecimal.ZERO;
+                    String ruleName = bulkLine != null ? bulkLine.appliedRuleName() : null;
                     return OrderLine.builder()
                             .order(savedOrder)
                             .productId(item.productId())
                             .productName(item.name())
-                            .unitPrice(unitPrice)
+                            .unitPrice(effectiveUnitPrice)
                             .quantity(item.quantity())
                             .lineTotal(lineTotal)
+                            .bulkDiscountAmount(lineBulkSavings)
+                            .appliedBulkRuleName(ruleName)
                             .build();
                 })
                 .toList();
         List<OrderLine> savedLines = orderLineRepository.saveAll(lines);
         return new SavedOrderWithLines(savedOrder, savedLines);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Order markCodCollected(Integer orderId, String collectedBy, java.time.LocalDateTime collectedAt) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        if (order.getCodCollectedAt() == null) {
+            order.setCodCollectedAt(collectedAt != null ? collectedAt : java.time.LocalDateTime.now());
+            order.setCodCollectedBy(collectedBy);
+        }
+        return orderRepository.save(order);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

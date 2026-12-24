@@ -9,9 +9,9 @@ export default function Footer() {
   const apiStatus = store?.apiStatus || 'online'
 
   return (
-    <footer className="mt-20 border-t border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12">
+    <footer className="mt-14 border-t border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-14 lg:px-8">
+        <div className="grid gap-8 sm:gap-10 sm:grid-cols-2 lg:grid-cols-12">
           <div className="lg:col-span-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 to-blue-700 text-white dark:from-blue-600 dark:to-indigo-600">
@@ -78,6 +78,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/returns" className="hover:text-blue-600 dark:hover:text-blue-400 transition">
+                  Returns &amp; RMA
+                </Link>
+              </li>
+              <li>
                 <Link to="/wishlist" className="hover:text-blue-600 dark:hover:text-blue-400 transition">
                   Saved Wishlist
                 </Link>
@@ -126,7 +131,7 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="mt-10 border-t border-slate-100 pt-6 text-center text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        <div className="mt-12 border-t border-slate-100 pt-7 text-center text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
           © {new Date().getFullYear()} V DigitaL SpacE · Enterprise Hardware &amp; Microservices Storefront
         </div>
       </div>

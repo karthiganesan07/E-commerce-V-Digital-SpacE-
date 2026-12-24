@@ -45,8 +45,8 @@ export default function WishlistPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
             Saved Hardware
@@ -64,7 +64,7 @@ export default function WishlistPage() {
       </div>
 
       {wishlist.length > 0 && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center gap-4 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
               <Tag className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -111,7 +111,7 @@ export default function WishlistPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {wishlist.map((product) => {
             const stock = getStockMeta(product.availableQuantity, product.lowStockThreshold)
             const outOfStock = Number(product.availableQuantity) <= 0
@@ -128,7 +128,7 @@ export default function WishlistPage() {
                     className="h-full w-full object-contain"
                   />
                 </Link>
-                <div className="flex flex-1 flex-col p-4">
+                <div className="flex flex-1 flex-col p-4 sm:p-5">
                   <Link
                     to={`/products/${product.id}`}
                     className="font-display text-base font-bold text-slate-900 hover:text-blue-600 dark:text-white"

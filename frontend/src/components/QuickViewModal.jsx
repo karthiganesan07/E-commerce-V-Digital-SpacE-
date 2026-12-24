@@ -82,7 +82,7 @@ export default function QuickViewModal() {
           <X className="h-4 w-4" />
         </button>
 
-        <div className="relative flex items-center justify-center bg-[#F4F5F7] p-6 dark:bg-slate-800/70 md:col-span-5">
+        <div className="relative flex items-center justify-center bg-[#F4F5F7] p-6 sm:p-8 dark:bg-slate-800/70 md:col-span-5">
           <img
             src={getProductImage(product)}
             onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
@@ -96,7 +96,7 @@ export default function QuickViewModal() {
           )}
         </div>
 
-        <div className="flex flex-col p-6 sm:p-7 md:col-span-7">
+        <div className="flex flex-col p-6 sm:p-8 md:col-span-7">
           <div className="flex flex-wrap items-center gap-2 pr-8">
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
               {product.categoryName}

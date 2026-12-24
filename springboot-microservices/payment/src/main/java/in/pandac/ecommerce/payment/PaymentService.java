@@ -21,8 +21,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Slf4j
@@ -80,6 +82,10 @@ public class PaymentService {
             throw new ConflictException("Order #" + request.orderId() + " already has a completed payment.");
         }
 
+        if (request.paymentMethod() == PaymentMethod.COD) {
+            return createCodPayment(request, idempotencyKey);
+        }
+
         boolean simulateFailure = Boolean.TRUE.equals(request.simulateFailure());
         String customerId = request.customer() != null ? request.customer().id() : null;
         var chargeResult = paymentProvider.charge(new PaymentChargeCommand(
@@ -126,6 +132,107 @@ public class PaymentService {
         ));
 
         return mapper.toPaymentResponse(saved);
+    }
+
+    @Transactional
+    public PaymentResponse createCodPayment(PaymentRequest request, String idempotencyKey) {
+        if (request.orderId() != null) {
+            Optional<Payment> existingDue = repository.findTopByOrderIdAndStatusOrderByIdDesc(
+                    request.orderId(), PaymentStatus.PAYMENT_DUE_ON_DELIVERY);
+            if (existingDue.isPresent()) {
+                return mapper.toPaymentResponse(existingDue.get());
+            }
+        }
+        String txId = "COD-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
+        Payment payment = mapper.toPayment(request);
+        payment.setTransactionId(txId);
+        payment.setIdempotencyKey(idempotencyKey);
+        payment.setStatus(PaymentStatus.PAYMENT_DUE_ON_DELIVERY);
+        payment.setProviderName("CASH_ON_DELIVERY");
+        payment.setCurrency("INR");
+        Payment saved = repository.save(payment);
+        return mapper.toPaymentResponse(saved);
+    }
+
+    @Transactional
+    public PaymentResponse collectCodPayment(
+            Integer orderId,
+            String requesterId,
+            String requesterRole,
+            String collectionReference
+    ) {
+        if (!isAdmin(requesterRole)) {
+            throw new ForbiddenException("Administrator privileges are required to record COD cash collection.");
+        }
+        if (orderId == null) {
+            throw new BusinessException("Order ID is required to record COD collection.");
+        }
+        List<Payment> payments = repository.findAllByOrderIdOrderByCreatedDateDesc(orderId);
+        Optional<Payment> alreadyPaid = payments.stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.COD && p.getStatus() == PaymentStatus.SUCCEEDED)
+                .findFirst();
+        if (alreadyPaid.isPresent()) {
+            return mapper.toPaymentResponse(alreadyPaid.get());
+        }
+        Payment codPayment = payments.stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.COD
+                        && p.getStatus() == PaymentStatus.PAYMENT_DUE_ON_DELIVERY)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("No pending Cash on Delivery payment record found for order #" + orderId + "."));
+
+        codPayment.setStatus(PaymentStatus.SUCCEEDED);
+        codPayment.setCollectedAt(LocalDateTime.now());
+        codPayment.setCollectedBy(requesterId != null && !requesterId.isBlank() ? requesterId.trim() : "ADMIN");
+        codPayment.setCollectionReference(collectionReference != null && !collectionReference.isBlank()
+                ? collectionReference.trim()
+                : "COD-COLL-" + orderId);
+        codPayment.setFailureReason(null);
+        Payment saved = repository.save(codPayment);
+
+        publishNotificationQuietly(new PaymentNotificationRequest(
+                saved.getOrderReference(),
+                saved.getAmount(),
+                PaymentMethod.COD,
+                "V DigitaL SpacE",
+                "Customer",
+                "",
+                saved.getOrderId(),
+                saved.getCustomerId(),
+                PaymentStatus.SUCCEEDED.name(),
+                null,
+                saved.getTransactionId()
+        ));
+        return mapper.toPaymentResponse(saved);
+    }
+
+    @Transactional
+    public PaymentResponse cancelUncollectedCodPayment(
+            Integer orderId,
+            String reason,
+            String requesterId,
+            String requesterRole
+    ) {
+        if (orderId == null) {
+            throw new BusinessException("Order ID is required.");
+        }
+        List<Payment> payments = repository.findAllByOrderIdOrderByCreatedDateDesc(orderId);
+        Payment codPayment = payments.stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.COD)
+                .findFirst()
+                .orElseThrow(() -> new EntityNotFoundException("No COD payment record found for order #" + orderId));
+        enforceOwnership(codPayment, requesterId, requesterRole, "cancel this COD payment");
+
+        if (codPayment.getStatus() == PaymentStatus.SUCCEEDED) {
+            throw new BusinessException("Cash has already been collected for this COD order; initiate a refund instead.");
+        }
+        if (codPayment.getStatus() == PaymentStatus.FAILED) {
+            return mapper.toPaymentResponse(codPayment);
+        }
+        codPayment.setStatus(PaymentStatus.FAILED);
+        codPayment.setFailureReason(reason != null && !reason.isBlank()
+                ? reason.trim()
+                : "COD order cancelled prior to cash collection");
+        return mapper.toPaymentResponse(repository.save(codPayment));
     }
 
     public List<PaymentResponse> findAll() {

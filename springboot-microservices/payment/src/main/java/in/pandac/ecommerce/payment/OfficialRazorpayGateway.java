@@ -176,7 +176,9 @@ public class OfficialRazorpayGateway implements RazorpayGateway {
         RazorpayException lastEx = null;
         for (int attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt++) {
             try {
-                Refund refund = client.payments.refund(razorpayPaymentId, refundRequest);
+                Refund refund = RazorpayRefundSupport.executeRefundWithCompatibilityFallback(
+                        client, razorpayPaymentId, refundRequest, amountInPaise, properties
+                );
                 RazorpayRefundResult created = toRefundResult(refund);
                 log.info("Razorpay refund created id={} paymentId={} amountPaise={} status={}",
                         created.refundId(), razorpayPaymentId, created.amountInPaise(), created.status());
@@ -200,7 +202,8 @@ public class OfficialRazorpayGateway implements RazorpayGateway {
                 }
 
                 if (!isTransientError(ex) || attempt == MAX_TRANSIENT_ATTEMPTS) {
-                    throw new BusinessException("Razorpay refund failed: " + detail);
+                    throw new BusinessException(RazorpayRefundSupport.formatRefundFailureMessage(
+                            detail, amountInPaise, properties));
                 }
                 sleepQuietly(RETRY_BACKOFF_MS * attempt);
             }

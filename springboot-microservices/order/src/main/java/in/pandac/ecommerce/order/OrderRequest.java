@@ -22,6 +22,22 @@ public record OrderRequest(
         String couponCode,
         ShippingAddress shippingAddress,
         Boolean simulateFailure,
-        String idempotencyKey
+        String idempotencyKey,
+        Boolean codConfirmed
 ) {
+    public OrderRequest(
+            Integer id,
+            String reference,
+            BigDecimal amount,
+            PaymentMethod paymentMethod,
+            String customerId,
+            List<PurchaseRequest> products,
+            String couponCode,
+            ShippingAddress shippingAddress,
+            Boolean simulateFailure,
+            String idempotencyKey
+    ) {
+        this(id, reference, amount, paymentMethod, customerId, products, couponCode,
+                shippingAddress, simulateFailure, idempotencyKey, false);
+    }
 }

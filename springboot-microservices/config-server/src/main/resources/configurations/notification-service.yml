@@ -8,6 +8,7 @@ app:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:}
     allow-local-test-domains: ${MAIL_ALLOW_LOCAL_TEST_DOMAINS:true}
+    max-attachment-bytes: ${MAIL_MAX_ATTACHMENT_BYTES:5242880}
 
 # Local Development Profile
 ---
@@ -29,7 +30,7 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: "in.pandac.ecommerce.*"
-        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent,authEmailEvent:in.pandac.ecommerce.kafka.auth.AuthEmailEvent,restockEvent:in.pandac.ecommerce.kafka.restock.RestockNotificationEvent
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
@@ -48,6 +49,9 @@ spring:
 application:
   config:
     customer-url: ${CUSTOMER_SERVICE_URL:http://localhost:8090/api/v1/customers}
+    order-base-url: ${ORDER_SERVICE_URL:http://localhost:8070}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5174}
 
 # Docker Profile
 ---
@@ -69,7 +73,7 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: "in.pandac.ecommerce.*"
-        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent,authEmailEvent:in.pandac.ecommerce.kafka.auth.AuthEmailEvent,restockEvent:in.pandac.ecommerce.kafka.restock.RestockNotificationEvent
   mail:
     host: ${MAIL_HOST:mail-dev}
     port: ${MAIL_PORT:1025}
@@ -88,6 +92,9 @@ spring:
 application:
   config:
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+    order-base-url: ${ORDER_SERVICE_URL:http://order:8070}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5174}
 
 # Kubernetes Profile
 ---
@@ -109,7 +116,7 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: "in.pandac.ecommerce.*"
-        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent,authEmailEvent:in.pandac.ecommerce.kafka.auth.AuthEmailEvent,restockEvent:in.pandac.ecommerce.kafka.restock.RestockNotificationEvent
   mail:
     host: ${MAIL_HOST:mail-dev}
     port: ${MAIL_PORT:1025}
@@ -128,6 +135,9 @@ spring:
 application:
   config:
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+    order-base-url: ${ORDER_SERVICE_URL:http://order:8070}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5174}
 
 # Production Profile
 ---
@@ -151,7 +161,7 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: "in.pandac.ecommerce.*"
-        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent
+        spring.json.type.mapping: orderConfirmation:in.pandac.ecommerce.kafka.order.OrderConfirmation,paymentConfirmation:in.pandac.ecommerce.kafka.payment.PaymentConfirmation,orderStatusEvent:in.pandac.ecommerce.kafka.order.OrderStatusEvent,authEmailEvent:in.pandac.ecommerce.kafka.auth.AuthEmailEvent,restockEvent:in.pandac.ecommerce.kafka.restock.RestockNotificationEvent
         security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
         max.poll.records: 500
         fetch.min.bytes: 1
@@ -174,6 +184,9 @@ spring:
 application:
   config:
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer:8090/api/v1/customers}
+    order-base-url: ${ORDER_SERVICE_URL:http://order:8070}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5174}
 
 # Common Management Configuration
 ---

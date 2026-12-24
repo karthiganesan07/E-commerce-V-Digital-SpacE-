@@ -17,6 +17,13 @@ app:
   admin:
     bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
     bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  auth:
+    reset-token-expiration-ms: ${PASSWORD_RESET_EXPIRATION_MS:900000}
+    verification-token-expiration-ms: ${EMAIL_VERIFY_EXPIRATION_MS:86400000}
+    email-cooldown-seconds: ${AUTH_EMAIL_COOLDOWN_SECONDS:60}
+    require-email-verification: ${REQUIRE_EMAIL_VERIFICATION:true}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5174}
 
 # Local Development Profile
 ---
@@ -27,6 +34,13 @@ spring:
   data:
     mongodb:
       uri: ${CUSTOMER_MONGODB_URI:${MONGODB_URI:mongodb://localhost:27017/customer}}
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: authEmailEvent:in.pandac.ecommerce.auth.AuthEmailEvent
 
 # Docker Profile
 ---

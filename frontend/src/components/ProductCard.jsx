@@ -24,7 +24,7 @@ export default function ProductCard({ product }) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white studio-surface transition-all duration-200 hover:-translate-y-1 hover:border-blue-300/90 hover:shadow-[0_20px_44px_-18px_rgba(37,99,235,0.24)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/60">
       <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-b from-[#F8F9FB] to-[#EEF0F4] dark:from-slate-800/80 dark:to-slate-900/80">
-        <Link to={`/products/${product.id}`} className="block h-full w-full p-2.5">
+        <Link to={`/products/${product.id}`} className="block h-full w-full p-4">
           <img
             src={imageSrc}
             onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
@@ -93,7 +93,7 @@ export default function ProductCard({ product }) {
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col p-4">
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
         <div className="flex items-start justify-between gap-2">
           <Link
             to={`/products/${product.id}`}
@@ -110,11 +110,11 @@ export default function ProductCard({ product }) {
           </Link>
         </div>
 
-        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2">
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2">
           {product.description}
         </p>
 
-        <div className="mt-3 mb-3 flex flex-wrap items-center gap-1.5">
+        <div className="my-3.5 flex flex-wrap items-center gap-1.5">
           {product.brand && (
             <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               {product.brand}
@@ -148,7 +148,7 @@ export default function ProductCard({ product }) {
           </span>
         </div>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
+        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
           <div className="flex flex-col">
             <div className="flex items-baseline gap-1.5">
               <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">

@@ -49,8 +49,8 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-[#FAF9F6]/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90">
-      <div className="hidden border-b border-slate-200/60 bg-slate-900 px-4 py-1 text-[11px] font-medium text-slate-300 dark:border-slate-800/80 dark:bg-slate-950 sm:block">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
+      <div className="hidden border-b border-slate-200/60 bg-slate-900 py-1.5 text-[11px] font-medium text-slate-300 dark:border-slate-800/80 dark:bg-slate-950 sm:block">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <span>V DigitaL SpacE Studio · Instant GST Tax Invoices &amp; Saga-Protected Checkout</span>
           <span className="text-slate-400">
             Press <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">Ctrl+K</kbd> for Quick Hardware Search
@@ -58,7 +58,7 @@ export default function Navbar() {
         </div>
       </div>
 
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3 lg:gap-4">
           <Link to="/" className="flex shrink-0 items-center gap-2 text-slate-900 dark:text-white group">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 to-blue-700 text-white shadow-xs transition group-hover:scale-105 dark:from-blue-600 dark:to-indigo-600">
@@ -233,8 +233,8 @@ export default function Navbar() {
       </div>
 
       {menuOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 lg:hidden">
-          <div className="mb-2 flex sm:hidden items-center gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+        <div className="border-t border-slate-200 bg-white px-4 py-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-900 lg:hidden">
+          <div className="flex sm:hidden items-center gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
             <button
               type="button"
               onClick={() => { setMenuOpen(false); setCommandOpen(true) }}

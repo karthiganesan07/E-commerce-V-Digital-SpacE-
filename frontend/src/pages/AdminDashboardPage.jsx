@@ -35,6 +35,8 @@ const TABS = [
   { id: 'overview', label: 'Analytics & AI', icon: BarChart3 },
   { id: 'catalog', label: 'Products & Categories', icon: Package },
   { id: 'orders', label: 'Orders & Payments', icon: CreditCard },
+  { id: 'returns', label: 'Returns & RMA', icon: RotateCcw },
+  { id: 'bulk', label: 'Bulk Pricing', icon: Tag },
   { id: 'invoices', label: 'Invoices', icon: FileText },
   { id: 'coupons', label: 'Coupons', icon: Tag },
   { id: 'reviews', label: 'Reviews', icon: MessageSquare },
@@ -61,6 +63,19 @@ export default function AdminDashboardPage() {
   const [invoiceFilters, setInvoiceFilters] = useState({ orderId: '', invoiceNumber: '', customerId: '' })
   const [invoicesLoading, setInvoicesLoading] = useState(false)
   const [invoiceBusyId, setInvoiceBusyId] = useState(null)
+  const [returnsList, setReturnsList] = useState([])
+  const [returnBusyId, setReturnBusyId] = useState(null)
+  const [bulkRules, setBulkRules] = useState([])
+  const [bulkForm, setBulkForm] = useState({
+    name: '',
+    productId: '',
+    categoryId: '',
+    minQuantity: '5',
+    maxQuantity: '',
+    discountType: 'PERCENTAGE',
+    discountValue: '10',
+    priority: '5',
+  })
 
   const [productForm, setProductForm] = useState({
     id: null,
@@ -99,7 +114,7 @@ export default function AdminDashboardPage() {
   const loadTabData = useCallback(async () => {
     setLoading(true)
     try {
-      const [anal, sum, prod, cat, ord, pay, cpn, rev, cust, audit, inv] = await Promise.all([
+      const [anal, sum, prod, cat, ord, pay, cpn, rev, cust, audit, inv, ret, bulk] = await Promise.all([
         api.getAdminAnalytics().catch(() => null),
         api.aiAdminSummary().catch(() => null),
         api.getProducts({ includeInactive: true }).catch(() => []),
@@ -111,6 +126,8 @@ export default function AdminDashboardPage() {
         api.getCustomers().catch(() => []),
         api.getAuditLogs().catch(() => []),
         api.getAdminInvoices().catch(() => []),
+        typeof api.getAdminReturns === 'function' ? api.getAdminReturns().catch(() => []) : Promise.resolve([]),
+        typeof api.getAdminBulkPricingRules === 'function' ? api.getAdminBulkPricingRules().catch(() => []) : Promise.resolve([]),
       ])
       setAnalytics(anal)
       setAiSummary(sum)
@@ -129,6 +146,8 @@ export default function AdminDashboardPage() {
       setCustomers(Array.isArray(cust) ? cust : [])
       setAuditLogs(Array.isArray(audit) ? audit : [])
       setInvoices(Array.isArray(inv) ? inv : [])
+      setReturnsList(Array.isArray(ret) ? ret : [])
+      setBulkRules(Array.isArray(bulk) ? bulk : [])
     } finally {
       setLoading(false)
     }
@@ -480,8 +499,8 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
             Admin Operations Console
@@ -539,7 +558,7 @@ export default function AdminDashboardPage() {
 
       {tab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Net Revenue', val: formatCurrency(analytics?.totalRevenue ?? 0) },
               { label: 'Total Orders', val: analytics?.totalOrders ?? 0 },
@@ -548,7 +567,7 @@ export default function AdminDashboardPage() {
             ].map((kpi) => (
               <div
                 key={kpi.label}
-                className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900"
               >
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   {kpi.label}
@@ -578,7 +597,7 @@ export default function AdminDashboardPage() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 Revenue Trend by Date
               </h2>
@@ -595,7 +614,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 Orders by Status &amp; Top Products
               </h2>
@@ -1308,7 +1327,25 @@ export default function AdminDashboardPage() {
                             Deliver
                           </button>
                         )}
-                        {(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(o.status) ||
+                        {o.paymentMethod === 'COD' && !o.codCollectedAt && o.status !== 'CANCELLED' && o.status !== 'PAYMENT_FAILED' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.collectCodPayment(o.id)
+                                notify(`Recorded COD cash payment for ${o.reference}`)
+                                await loadTabData()
+                              } catch (err) {
+                                notify(err.message || 'Failed to record COD collection', 'error')
+                              }
+                            }}
+                            className="rounded-lg bg-amber-100 px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-200 cursor-pointer"
+                          >
+                            Collect COD Cash
+                          </button>
+                        )}
+                        {(o.paymentMethod !== 'COD' || Boolean(o.codCollectedAt)) &&
+                          (['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(o.status) ||
                           (o.status === 'CANCELLED' && o.refundStatus === 'REFUNDED' && o.refundId)) && (
                           <button
                             type="button"
@@ -1610,6 +1647,290 @@ export default function AdminDashboardPage() {
                       {c.usedCount}{c.usageLimit ? ` / ${c.usageLimit}` : ''}
                     </td>
                     <td className="px-4 py-3 font-bold">{c.active ? 'ACTIVE' : 'INACTIVE'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'returns' && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+            <h2 className="font-display text-sm font-bold dark:text-white">
+              Returns, Replacements &amp; Exchanges ({returnsList.length})
+            </h2>
+          </div>
+          <table className="w-full min-w-[780px] text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/60">
+              <tr>
+                <th className="px-4 py-3">RMA / Order</th>
+                <th className="px-4 py-3">Item &amp; Qty</th>
+                <th className="px-4 py-3">Type / Reason</th>
+                <th className="px-4 py-3">Refund Amt</th>
+                <th className="px-4 py-3">Status &amp; QC</th>
+                <th className="px-4 py-3 text-right">Workflow Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {returnsList.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    No customer return requests yet.
+                  </td>
+                </tr>
+              ) : (
+                returnsList.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3">
+                      <div className="font-mono font-bold text-slate-900 dark:text-white">{r.rmaNumber}</div>
+                      <div className="text-[11px] text-slate-500">{r.orderReference} · {r.customerId}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900 dark:text-white">{r.productName || `#${r.productId}`}</div>
+                      <div className="text-[11px] text-slate-500">Qty: {r.quantity} {r.stockRestored ? '· Restocked' : ''}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold">{r.resolutionType}</div>
+                      <div className="text-[11px] text-slate-500">{String(r.reasonCode || '').replace(/_/g, ' ')}</div>
+                    </td>
+                    <td className="px-4 py-3 font-bold tabular-nums">{formatCurrency(r.refundAmount)}</td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold dark:bg-slate-800">
+                        {r.status}
+                      </span>
+                      {r.pickupLabel && <div className="mt-1 font-mono text-[10px] text-blue-600">{r.pickupLabel}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-1.5">
+                      {r.status === 'REQUESTED' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={returnBusyId === r.id}
+                            onClick={async () => {
+                              setReturnBusyId(r.id)
+                              try { await api.approveReturn(r.id, 'Approved'); notify('Return approved'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                            }}
+                            className="rounded-lg bg-blue-50 px-2 py-1 font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                          >Approve</button>
+                          <button
+                            type="button"
+                            disabled={returnBusyId === r.id}
+                            onClick={async () => {
+                              setReturnBusyId(r.id)
+                              try { await api.rejectReturn(r.id, 'Rejected by admin'); notify('Return rejected'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                            }}
+                            className="rounded-lg bg-rose-50 px-2 py-1 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          >Reject</button>
+                        </>
+                      )}
+                      {r.status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          disabled={returnBusyId === r.id}
+                          onClick={async () => {
+                            setReturnBusyId(r.id)
+                            try { await api.scheduleReturnPickup(r.id, { carrier: 'VDS Reverse Express' }); notify('Pickup scheduled'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                          }}
+                          className="rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700 cursor-pointer"
+                        >Schedule Pickup</button>
+                      )}
+                      {(r.status === 'APPROVED' || r.status === 'PICKUP_SCHEDULED') && (
+                        <button
+                          type="button"
+                          disabled={returnBusyId === r.id}
+                          onClick={async () => {
+                            setReturnBusyId(r.id)
+                            try { await api.markReturnReceived(r.id, 'Received at hub'); notify('Marked received'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                          }}
+                          className="rounded-lg bg-purple-50 px-2 py-1 font-semibold text-purple-700 cursor-pointer"
+                        >Mark Received</button>
+                      )}
+                      {r.status === 'ITEM_RECEIVED' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={returnBusyId === r.id}
+                            onClick={async () => {
+                              setReturnBusyId(r.id)
+                              try { await api.inspectReturnQc(r.id, { passed: true, qcNotes: 'QC inspection passed' }); notify('QC Passed'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                            }}
+                            className="rounded-lg bg-emerald-50 px-2 py-1 font-semibold text-emerald-700 cursor-pointer"
+                          >QC Pass</button>
+                          <button
+                            type="button"
+                            disabled={returnBusyId === r.id}
+                            onClick={async () => {
+                              setReturnBusyId(r.id)
+                              try { await api.inspectReturnQc(r.id, { passed: false, qcNotes: 'Physical damage mismatch' }); notify('QC Failed'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                            }}
+                            className="rounded-lg bg-rose-50 px-2 py-1 font-semibold text-rose-700 cursor-pointer"
+                          >QC Fail</button>
+                        </>
+                      )}
+                      {(r.status === 'QC_PASSED' || r.status === 'REFUND_INITIATED') && r.resolutionType === 'REFUND' && (
+                        <button
+                          type="button"
+                          disabled={returnBusyId === r.id}
+                          onClick={async () => {
+                            setReturnBusyId(r.id)
+                            try { await api.completeReturnRefund(r.id); notify('Return refund & credit note settled'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                          }}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white cursor-pointer"
+                        >Settle Refund</button>
+                      )}
+                      {r.status === 'QC_PASSED' && r.resolutionType !== 'REFUND' && (
+                        <button
+                          type="button"
+                          disabled={returnBusyId === r.id}
+                          onClick={async () => {
+                            setReturnBusyId(r.id)
+                            try { await api.completeReturnReplacement(r.id, 'Replacement dispatched'); notify('Replacement shipped'); await loadTabData() } catch (e) { notify(e.message, 'error') } finally { setReturnBusyId(null) }
+                          }}
+                          className="rounded-lg bg-blue-600 px-2.5 py-1 font-semibold text-white cursor-pointer"
+                        >Ship Replacement</button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'bulk' && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              try {
+                await api.createBulkPricingRule({
+                  name: bulkForm.name.trim(),
+                  productId: bulkForm.productId ? Number(bulkForm.productId) : null,
+                  categoryId: bulkForm.categoryId ? Number(bulkForm.categoryId) : null,
+                  minQuantity: Number(bulkForm.minQuantity || 5),
+                  maxQuantity: bulkForm.maxQuantity ? Number(bulkForm.maxQuantity) : null,
+                  discountType: bulkForm.discountType,
+                  discountValue: Number(bulkForm.discountValue),
+                  priority: Number(bulkForm.priority || 5),
+                  active: true,
+                })
+                notify('Bulk pricing tier created')
+                setBulkForm({ name: '', productId: '', categoryId: '', minQuantity: '5', maxQuantity: '', discountType: 'PERCENTAGE', discountValue: '10', priority: '5' })
+                await loadTabData()
+              } catch (err) {
+                notify(err.message || 'Failed to create bulk rule', 'error')
+              }
+            }}
+            className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+              Create Bulk Pricing Tier
+            </h2>
+            <input
+              type="text"
+              required
+              placeholder="Rule Name (e.g. Cables 10+ 15% Off)"
+              value={bulkForm.name}
+              onChange={(e) => setBulkForm((f) => ({ ...f, name: e.target.value }))}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                placeholder="Product ID (optional)"
+                value={bulkForm.productId}
+                onChange={(e) => setBulkForm((f) => ({ ...f, productId: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <input
+                type="number"
+                placeholder="Category ID (optional)"
+                value={bulkForm.categoryId}
+                onChange={(e) => setBulkForm((f) => ({ ...f, categoryId: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                required
+                min="2"
+                placeholder="Min Qty (>=2)"
+                value={bulkForm.minQuantity}
+                onChange={(e) => setBulkForm((f) => ({ ...f, minQuantity: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <input
+                type="number"
+                min="2"
+                placeholder="Max Qty (blank = ∞)"
+                value={bulkForm.maxQuantity}
+                onChange={(e) => setBulkForm((f) => ({ ...f, maxQuantity: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={bulkForm.discountType}
+                onChange={(e) => setBulkForm((f) => ({ ...f, discountType: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="PERCENTAGE">Percentage (%)</option>
+                <option value="FIXED_PER_UNIT">Fixed ₹ / unit</option>
+              </select>
+              <input
+                type="number"
+                required
+                step="0.01"
+                placeholder="Value"
+                value={bulkForm.discountValue}
+                onChange={(e) => setBulkForm((f) => ({ ...f, discountValue: e.target.value }))}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-600 dark:bg-blue-600 cursor-pointer"
+            >
+              <Plus className="mr-1 inline h-3.5 w-3.5" />
+              Save Bulk Tier Rule
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <table className="w-full min-w-[600px] text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60">
+                <tr>
+                  <th className="px-4 py-3">Rule</th>
+                  <th className="px-4 py-3">Target</th>
+                  <th className="px-4 py-3">Tier Range</th>
+                  <th className="px-4 py-3">Discount</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {bulkRules.map((rule) => (
+                  <tr key={rule.id}>
+                    <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">{rule.name}</td>
+                    <td className="px-4 py-3">{rule.productName || rule.categoryName || 'Global'}</td>
+                    <td className="px-4 py-3 tabular-nums">{rule.minQuantity}{rule.maxQuantity ? `–${rule.maxQuantity}` : '+'}</td>
+                    <td className="px-4 py-3 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                      {rule.discountType === 'PERCENTAGE' ? `${rule.discountValue}%` : `₹${rule.discountValue}/unit`}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try { await api.deleteBulkPricingRule(rule.id); notify('Rule deleted'); await loadTabData() } catch (e) { notify(e.message, 'error') }
+                        }}
+                        className="text-rose-600 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="inline h-3.5 w-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -79,6 +79,9 @@ public class RazorpayService {
         OrderSummary order = orderClient.fetchOrder(request.orderId(), userId, requesterRole);
         enforceOrderOwnership(order, userId, requesterRole);
 
+        if ("COD".equalsIgnoreCase(order.paymentMethod())) {
+            throw new BusinessException("Cash on Delivery orders cannot be paid via online Razorpay checkout.");
+        }
         if ("CONFIRMED".equalsIgnoreCase(order.status())
                 || "PROCESSING".equalsIgnoreCase(order.status())
                 || "SHIPPED".equalsIgnoreCase(order.status())

@@ -177,4 +177,46 @@ class GatewayM8RbacRoutesTest {
             assertThat(userIdHeader.get()).isEqualTo("cust-2");
         }
     }
+
+    @Test
+    void phaseBRoutesEnforceRbacInternalBlockingAndVerifiedClaimPropagation() throws Exception {
+        String custToken = makeToken("c-pb", "c@example.com", "CUSTOMER");
+        for (String blocked : new String[]{
+                "/api/v1/internal/billing/invoice-by-order/1/pdf",
+                "/api/v1/bulk-pricing/quote"
+        }) {
+            var req = blocked.contains("quote")
+                    ? MockServerHttpRequest.post(blocked).header(HttpHeaders.AUTHORIZATION, "Bearer " + custToken)
+                    : MockServerHttpRequest.get(blocked).header(HttpHeaders.AUTHORIZATION, "Bearer " + custToken);
+            var ex = MockServerWebExchange.from(req);
+            filter.filter(ex, e -> Mono.empty()).block();
+            assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+
+        for (String adminOnly : new String[]{
+                "/api/v1/bulk-pricing",
+                "/api/v1/admin/returns",
+                "/api/v1/admin/orders/1/collect-cod"
+        }) {
+            var req = adminOnly.contains("collect-cod")
+                    ? MockServerHttpRequest.post(adminOnly).header(HttpHeaders.AUTHORIZATION, "Bearer " + custToken)
+                    : MockServerHttpRequest.get(adminOnly).header(HttpHeaders.AUTHORIZATION, "Bearer " + custToken);
+            var ex = MockServerWebExchange.from(req);
+            filter.filter(ex, e -> Mono.empty()).block();
+            assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+
+        // Spoofed X-User-Verified is stripped and public preview route succeeds
+        AtomicReference<String> spoofedVerified = new AtomicReference<>("leftover");
+        var pubEx = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/bulk-pricing/product/10")
+                        .header("X-User-Verified", "true")
+        );
+        filter.filter(pubEx, e -> {
+            spoofedVerified.set(e.getRequest().getHeaders().getFirst("X-User-Verified"));
+            return Mono.empty();
+        }).block();
+        assertThat(pubEx.getResponse().getStatusCode()).isNull();
+        assertThat(spoofedVerified.get()).isNull();
+    }
 }

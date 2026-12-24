@@ -48,6 +48,10 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: returns-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/returns/**,/api/v1/admin/returns/**
         - id: invoice-service
           uri: lb://order-service
           predicates:
@@ -56,6 +60,14 @@ spring:
           uri: lb://product-service
           predicates:
             - Path=/api/v1/products/**
+        - id: restock-alerts-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/restock-alerts/**
+        - id: bulk-pricing-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/bulk-pricing/**
         - id: category-service
           uri: lb://product-service
           predicates:
@@ -87,7 +99,7 @@ spring:
         - id: admin-ops-service
           uri: lb://order-service
           predicates:
-            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**
+            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**,/api/v1/admin/orders/**
       globalcors:
         cors-configurations:
           '[/**]':
@@ -143,6 +155,10 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: returns-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/returns/**,/api/v1/admin/returns/**
         - id: invoice-service
           uri: lb://order-service
           predicates:
@@ -151,6 +167,14 @@ spring:
           uri: lb://product-service
           predicates:
             - Path=/api/v1/products/**
+        - id: restock-alerts-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/restock-alerts/**
+        - id: bulk-pricing-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/bulk-pricing/**
         - id: category-service
           uri: lb://product-service
           predicates:
@@ -182,7 +206,7 @@ spring:
         - id: admin-ops-service
           uri: lb://order-service
           predicates:
-            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**
+            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**,/api/v1/admin/orders/**
 
 # Docker Profile
 ---
@@ -221,6 +245,10 @@ spring:
           uri: lb://order-service
           predicates:
             - Path=/api/v1/order-lines/**
+        - id: returns-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/returns/**,/api/v1/admin/returns/**
         - id: invoice-service
           uri: lb://order-service
           predicates:
@@ -229,6 +257,14 @@ spring:
           uri: lb://product-service
           predicates:
             - Path=/api/v1/products/**
+        - id: restock-alerts-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/restock-alerts/**
+        - id: bulk-pricing-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/v1/bulk-pricing/**
         - id: category-service
           uri: lb://product-service
           predicates:
@@ -260,7 +296,7 @@ spring:
         - id: admin-ops-service
           uri: lb://order-service
           predicates:
-            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**
+            - Path=/api/v1/admin/analytics/**,/api/v1/admin/export/**,/api/v1/admin/orders/**
 
 eureka:
   instance:

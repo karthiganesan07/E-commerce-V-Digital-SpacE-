@@ -198,6 +198,27 @@ export const api = {
     request('/api/v1/auth/register', { method: 'POST', body: payload, credentials: 'include' }),
   login: (payload) =>
     request('/api/v1/auth/login', { method: 'POST', body: payload, credentials: 'include' }),
+  forgotPassword: (email) =>
+    request('/api/v1/auth/forgot-password', { method: 'POST', body: { email } }),
+  validateResetToken: (token) =>
+    request(`/api/v1/auth/reset-password/validate${buildQuery({ token })}`),
+  resetPassword: (payload) =>
+    request('/api/v1/auth/reset-password', { method: 'POST', body: payload }),
+  verifyEmail: (token) =>
+    request(`/api/v1/auth/verify-email${buildQuery({ token })}`),
+  resendVerification: (payload = {}) =>
+    request('/api/v1/auth/resend-verification', { method: 'POST', body: payload }),
+  resendMyVerification: () =>
+    request('/api/v1/customers/me/resend-verification', { method: 'POST' }),
+  getMyAddresses: () => request('/api/v1/customers/me/addresses'),
+  createAddress: (payload) =>
+    request('/api/v1/customers/me/addresses', { method: 'POST', body: payload }),
+  updateAddress: (id, payload) =>
+    request(`/api/v1/customers/me/addresses/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  deleteAddress: (id) =>
+    request(`/api/v1/customers/me/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setDefaultAddress: (id) =>
+    request(`/api/v1/customers/me/addresses/${encodeURIComponent(id)}/default`, { method: 'PATCH' }),
   refreshSession: () =>
     request('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' }, { _retried: true }),
   logout: () =>
@@ -389,6 +410,72 @@ export const api = {
     ),
   getAdminInvoices: (params = {}) =>
     request(`/api/v1/admin/invoices${buildQuery(params)}`),
+
+  // Restock Alerts (PostgreSQL-backed via product-service)
+  subscribeRestockAlert: (productId, payload = { notifyInApp: true, notifyEmail: true }) =>
+    request(`/api/v1/restock-alerts/${encodeURIComponent(productId)}`, { method: 'POST', body: payload }),
+  unsubscribeRestockAlert: (productId) =>
+    request(`/api/v1/restock-alerts/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
+  getMyRestockAlerts: () => request('/api/v1/restock-alerts/me'),
+
+  // Bulk Pricing Tiers (server-side authoritative pricing)
+  getProductBulkPricing: (productId) =>
+    request(`/api/v1/bulk-pricing/product/${encodeURIComponent(productId)}`),
+  getAdminBulkPricingRules: () => request('/api/v1/bulk-pricing'),
+  createBulkPricingRule: (payload) =>
+    request('/api/v1/bulk-pricing', { method: 'POST', body: payload }),
+  updateBulkPricingRule: (id, payload) =>
+    request(`/api/v1/bulk-pricing/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  deleteBulkPricingRule: (id) =>
+    request(`/api/v1/bulk-pricing/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Cash on Delivery (COD) Eligibility & Collection
+  checkCodEligibility: (payload) =>
+    request('/api/v1/orders/cod-eligibility', { method: 'POST', body: payload }),
+  collectCodPayment: (orderId, collectionReference) =>
+    request(`/api/v1/admin/orders/${encodeURIComponent(orderId)}/collect-cod`, {
+      method: 'POST',
+      body: collectionReference ? { collectionReference } : {},
+    }),
+
+  // Returns, Replacements & Exchange (RMA)
+  createReturnRequest: (payload, idempotencyKey) =>
+    request('/api/v1/returns', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+      body: payload,
+    }),
+  getMyReturns: () => request('/api/v1/returns/me'),
+  getReturnById: (id) => request(`/api/v1/returns/${encodeURIComponent(id)}`),
+  uploadReturnEvidence: async (file) => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${API_BASE_URL}/api/v1/returns/evidence`, {
+      method: 'POST',
+      headers: inMemoryAccessToken ? { Authorization: `Bearer ${inMemoryAccessToken}` } : {},
+      body: form,
+    })
+    const data = await parseBody(res)
+    if (!res.ok) {
+      throw new ApiError(data?.message || `Upload failed (${res.status})`, { status: res.status, raw: data })
+    }
+    return data
+  },
+  getAdminReturns: (status) => request(`/api/v1/returns${buildQuery({ status })}`),
+  approveReturn: (id, adminNotes) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/approve`, { method: 'POST', body: { adminNotes } }),
+  rejectReturn: (id, adminNotes) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/reject`, { method: 'POST', body: { adminNotes } }),
+  scheduleReturnPickup: (id, payload) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/schedule-pickup`, { method: 'POST', body: payload }),
+  markReturnReceived: (id, adminNotes) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/mark-received`, { method: 'POST', body: { adminNotes } }),
+  inspectReturnQc: (id, payload) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/qc`, { method: 'POST', body: payload }),
+  completeReturnRefund: (id) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/complete-refund`, { method: 'POST' }),
+  completeReturnReplacement: (id, adminNotes) =>
+    request(`/api/v1/returns/admin/${encodeURIComponent(id)}/complete-replacement`, { method: 'POST', body: { adminNotes } }),
 
   // Admin Ops (Analytics, Exports, Audit Logs)
   getAdminAnalytics: () => request('/api/v1/admin/analytics'),

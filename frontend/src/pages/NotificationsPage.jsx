@@ -31,7 +31,7 @@ export default function NotificationsPage() {
   const displayed = filter === 'unread' ? notifications.filter((n) => !n.read) : notifications
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
@@ -67,7 +67,7 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      <div className="mb-5 flex gap-2">
+      <div className="mb-6 flex gap-2">
         {[
           { key: 'all', label: `All (${notifications.length})` },
           { key: 'unread', label: `Unread (${unreadCount})` },
@@ -101,7 +101,7 @@ export default function NotificationsPage() {
             return (
               <div
                 key={n.id}
-                className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 px-4 sm:px-5 py-4 transition ${
+                className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 px-5 py-4.5 transition ${
                   n.read
                     ? 'opacity-80'
                     : 'border-l-4 border-l-blue-600 bg-blue-50/40 dark:bg-blue-950/25'

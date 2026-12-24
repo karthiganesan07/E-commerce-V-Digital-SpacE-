@@ -50,6 +50,8 @@ public class AdminBootstrapRunner implements ApplicationRunner {
                 .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(adminPassword))
                 .role(Role.ADMIN)
+                .emailVerified(true)
+                .emailVerifiedAt(now)
                 .createdDate(now)
                 .lastModifiedDate(now)
                 .build();

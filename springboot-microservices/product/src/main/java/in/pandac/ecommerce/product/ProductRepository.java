@@ -3,12 +3,26 @@ package in.pandac.ecommerce.product;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
 public interface ProductRepository extends JpaRepository<Product, Integer>, JpaSpecificationExecutor<Product> {
 
     List<Product> findAllByIdInOrderById(List<Integer> ids);
+
+    @Query(
+            value = """
+                    SELECT p.id
+                    FROM public.product p
+                    WHERE p.search_vector @@ websearch_to_tsquery('english', :queryText)
+                    ORDER BY ts_rank_cd(p.search_vector, websearch_to_tsquery('english', :queryText)) DESC,
+                             p.sales_count DESC,
+                             p.id ASC
+                    """,
+            nativeQuery = true
+    )
+    List<Integer> searchFullTextIds(@Param("queryText") String queryText);
 
     boolean existsBySkuIgnoreCase(String sku);
 

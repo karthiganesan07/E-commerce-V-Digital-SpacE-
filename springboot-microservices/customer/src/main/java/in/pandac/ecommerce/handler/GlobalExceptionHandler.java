@@ -1,7 +1,9 @@
 package in.pandac.ecommerce.handler;
 
+import in.pandac.ecommerce.exception.BadRequestException;
 import in.pandac.ecommerce.exception.CustomerNotFoundException;
 import in.pandac.ecommerce.exception.ForbiddenException;
+import in.pandac.ecommerce.exception.TooManyRequestsException;
 import in.pandac.ecommerce.exception.UnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +13,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -37,6 +41,16 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, exp.getMsg(), req, null);
     }
 
+    @ExceptionHandler({BadRequestException.class, IllegalArgumentException.class})
+    public ResponseEntity<ErrorResponse> handleBadRequest(RuntimeException exp, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, exp.getMessage(), req, null);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException exp, HttpServletRequest req) {
+        return build(HttpStatus.TOO_MANY_REQUESTS, exp.getMessage(), req, null);
+    }
+
     @ExceptionHandler(DuplicateKeyException.class)
     public ResponseEntity<ErrorResponse> handleDuplicateKey(DuplicateKeyException exp, HttpServletRequest req) {
         return build(HttpStatus.CONFLICT, "A customer with this email already exists.", req, null);
@@ -56,6 +70,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException exp, HttpServletRequest req) {
         return build(HttpStatus.BAD_REQUEST, "Malformed request body.", req, null);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException exp, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, "Required parameter is missing.", req, null);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exp, HttpServletRequest req) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "HTTP method not allowed for this endpoint.", req, null);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <title>Verify Your Email &mdash; V DigitaL SpacE</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px 0;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 28px;
+            background-color: #ffffff;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+        h1 {
+            color: #0f172a;
+            font-size: 22px;
+            margin-top: 0;
+        }
+        p {
+            color: #334155;
+        }
+        .button {
+            display: inline-block;
+            margin: 16px 0;
+            padding: 12px 24px;
+            text-align: center;
+            text-decoration: none;
+            color: #ffffff !important;
+            background-color: #0f766e;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .note {
+            font-size: 13px;
+            color: #64748b;
+            word-break: break-all;
+        }
+        .footer {
+            margin-top: 24px;
+            padding-top: 12px;
+            border-top: 1px solid #e2e8f0;
+            text-align: center;
+            font-size: 12px;
+            color: #64748b;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+    <h1>V DigitaL SpacE &mdash; Verify Your Email</h1>
+    <p>Welcome <span th:text="${customerName}">Customer</span>,</p>
+    <p>Thank you for registering with V DigitaL SpacE. Please verify your email address within
+        <strong th:text="${expiresMinutes}">1440</strong> minutes to enable checkout and account security notices:</p>
+    <p><a class="button" th:href="${actionUrl}">Verify Email Address</a></p>
+    <p class="note">If the button does not work, copy and paste this link into your browser:<br>
+        <span th:text="${actionUrl}"></span></p>
+    <div class="footer">
+        <p>V DigitaL SpacE &bull; Automated Account Verification</p>
+    </div>
+</div>
+</body>
+
+</html>

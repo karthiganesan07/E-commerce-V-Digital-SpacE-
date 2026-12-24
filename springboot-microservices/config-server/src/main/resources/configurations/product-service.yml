@@ -45,6 +45,13 @@ spring:
       minimum-idle: 2
   jpa:
     show-sql: false
+  kafka:
+    producer:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: restockEvent:in.pandac.ecommerce.restock.RestockNotificationEvent
 
 # Docker Profile
 ---

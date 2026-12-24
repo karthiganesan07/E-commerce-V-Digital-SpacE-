@@ -30,14 +30,31 @@ public class OrderMapper {
                 .shippingStreet(addr != null ? addr.street() : null)
                 .shippingHouseNumber(addr != null ? addr.houseNumber() : null)
                 .shippingZipCode(addr != null ? addr.zipCode() : null)
+                .shippingFullName(addr != null ? addr.fullName() : null)
+                .shippingPhone(addr != null ? addr.phone() : null)
+                .shippingCity(addr != null ? addr.city() : null)
+                .shippingState(addr != null ? addr.state() : null)
+                .shippingCountry(addr != null ? addr.country() : null)
+                .shippingLandmark(addr != null ? addr.landmark() : null)
+                .bulkDiscountAmount(BigDecimal.ZERO)
                 .build();
     }
 
     public OrderResponse toOrderResponse(Order order, List<OrderLine> lines) {
         ShippingAddress addr = (order.getShippingStreet() != null
                 || order.getShippingHouseNumber() != null
-                || order.getShippingZipCode() != null)
-                ? new ShippingAddress(order.getShippingStreet(), order.getShippingHouseNumber(), order.getShippingZipCode())
+                || order.getShippingZipCode() != null
+                || order.getShippingFullName() != null)
+                ? new ShippingAddress(
+                        order.getShippingStreet(),
+                        order.getShippingHouseNumber(),
+                        order.getShippingZipCode(),
+                        order.getShippingFullName(),
+                        order.getShippingPhone(),
+                        order.getShippingCity(),
+                        order.getShippingState(),
+                        order.getShippingCountry(),
+                        order.getShippingLandmark())
                 : null;
         List<OrderLineResponse> lineResponses = lines == null
                 ? List.of()
@@ -66,8 +83,27 @@ public class OrderMapper {
                 order.getRefundError(),
                 order.getRefundInitiatedAt(),
                 order.getRefundedAt(),
-                derivePaymentStatus(order.getStatus(), refundStatus)
+                derivePaymentStatus(order),
+                order.getBulkDiscountAmount() != null ? order.getBulkDiscountAmount() : BigDecimal.ZERO,
+                order.getCodCollectedAt()
         );
+    }
+
+    public static String derivePaymentStatus(Order order) {
+        if (order == null) {
+            return "PENDING";
+        }
+        String r = order.getRefundStatus() != null ? order.getRefundStatus().trim().toUpperCase() : "NONE";
+        if ("REFUNDED".equals(r) || "REFUND_PROCESSING".equals(r) || "REFUND_PENDING".equals(r) || "REFUND_FAILED".equals(r)) {
+            return r;
+        }
+        if (order.getPaymentMethod() == PaymentMethod.COD) {
+            if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.PAYMENT_FAILED) {
+                return "UNPAID";
+            }
+            return order.getCodCollectedAt() != null ? "PAID" : "PAYMENT_DUE_ON_DELIVERY";
+        }
+        return derivePaymentStatus(order.getStatus(), r);
     }
 
     /**

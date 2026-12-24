@@ -47,5 +47,36 @@ public final class AuthDtos {
             Address address
     ) {}
 
+    public record ForgotPasswordRequest(
+            @NotBlank(message = "Email is required")
+            @Email(message = "Email must be valid")
+            String email
+    ) {}
+
+    public record ResetPasswordRequest(
+            @NotBlank(message = "Reset token is required")
+            String token,
+            @NotBlank(message = "New password is required")
+            @Size(min = 8, max = 100, message = "Password must be between 8 and 100 characters")
+            String newPassword
+    ) {}
+
+    public record VerifyEmailRequest(
+            @NotBlank(message = "Verification token is required")
+            String token
+    ) {}
+
+    public record ResendVerificationRequest(
+            @NotBlank(message = "Email is required")
+            @Email(message = "Email must be valid")
+            String email
+    ) {}
+
+    public record GenericMessageResponse(String message) {}
+
+    public record TokenValidationResponse(boolean valid, String message) {}
+
+    public record VerifyEmailResponse(String message, boolean verified, CustomerResponse user) {}
+
     public record AuthSession(AuthResponse response, String refreshToken) {}
 }

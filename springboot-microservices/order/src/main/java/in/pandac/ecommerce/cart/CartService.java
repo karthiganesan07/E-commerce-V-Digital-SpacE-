@@ -11,11 +11,13 @@ import in.pandac.ecommerce.exception.BusinessException;
 import in.pandac.ecommerce.exception.DownstreamUnavailableException;
 import in.pandac.ecommerce.exception.UnauthorizedException;
 import in.pandac.ecommerce.order.DownstreamOrderGateway;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteItemRequest;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteLineResponse;
+import in.pandac.ecommerce.pricing.BulkQuoteDtos.BulkQuoteResponse;
 import in.pandac.ecommerce.product.ProductCatalogResponse;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -316,7 +318,29 @@ public class CartService {
 
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal totalSavings = BigDecimal.ZERO;
+        BigDecimal bulkDiscountTotal = BigDecimal.ZERO;
         int itemCount = 0;
+
+        List<ShoppingCartItem> activeRows = rows.stream().filter(r -> !r.isSavedForLater()).toList();
+        List<BulkQuoteItemRequest> bulkReqItems = activeRows.stream()
+                .filter(r -> r.getProductId() != null && r.getQuantity() >= 2)
+                .map(r -> new BulkQuoteItemRequest(r.getProductId(), r.getQuantity()))
+                .toList();
+        Map<Integer, BulkQuoteLineResponse> bulkByProductId = new java.util.LinkedHashMap<>();
+        if (!bulkReqItems.isEmpty()) {
+            try {
+                BulkQuoteResponse bq = downstreamGateway.quoteBulkPricing(bulkReqItems);
+                if (bq != null && bq.lines() != null) {
+                    for (BulkQuoteLineResponse bl : bq.lines()) {
+                        if (bl.productId() != null) {
+                            bulkByProductId.put(bl.productId(), bl);
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Bulk pricing quote skipped in cart preview: {}", ex.getMessage());
+            }
+        }
 
         for (ShoppingCartItem row : rows) {
             ProductCatalogResponse product = fetchProductOrNull(row.getProductId());
@@ -361,7 +385,17 @@ public class CartService {
 
             BigDecimal prevPrice = previousPrices.get(product.id());
             boolean priceChanged = prevPrice != null && prevPrice.setScale(2, RoundingMode.HALF_UP).compareTo(effective) != 0;
-            BigDecimal lineTotal = effective.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
+            BulkQuoteLineResponse bulkLine = !row.isSavedForLater() ? bulkByProductId.get(product.id()) : null;
+            BigDecimal bulkUnitPrice = (bulkLine != null && bulkLine.bulkUnitPrice() != null)
+                    ? bulkLine.bulkUnitPrice().setScale(2, RoundingMode.HALF_UP)
+                    : effective;
+            BigDecimal lineBulkSavings = (!row.isSavedForLater() && inStock && bulkUnitPrice.compareTo(effective) < 0)
+                    ? effective.subtract(bulkUnitPrice).multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            String bulkRuleName = lineBulkSavings.compareTo(BigDecimal.ZERO) > 0 && bulkLine != null
+                    ? bulkLine.appliedRuleName()
+                    : null;
+            BigDecimal lineTotal = bulkUnitPrice.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
 
             CartItemResponse itemResp = new CartItemResponse(
                     product.id(),
@@ -383,7 +417,10 @@ public class CartService {
                     stockAdjusted,
                     priceChanged,
                     prevPrice != null ? prevPrice.setScale(2, RoundingMode.HALF_UP) : null,
-                    row.isSavedForLater()
+                    row.isSavedForLater(),
+                    bulkUnitPrice,
+                    lineBulkSavings,
+                    bulkRuleName
             );
 
             if (row.isSavedForLater()) {
@@ -396,12 +433,17 @@ public class CartService {
                     if (listPrice.compareTo(effective) > 0) {
                         totalSavings = totalSavings.add(listPrice.subtract(effective).multiply(BigDecimal.valueOf(qty)));
                     }
+                    if (lineBulkSavings.compareTo(BigDecimal.ZERO) > 0) {
+                        bulkDiscountTotal = bulkDiscountTotal.add(lineBulkSavings);
+                        totalSavings = totalSavings.add(lineBulkSavings);
+                    }
                 }
             }
         }
 
         subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
         totalSavings = totalSavings.setScale(2, RoundingMode.HALF_UP);
+        bulkDiscountTotal = bulkDiscountTotal.setScale(2, RoundingMode.HALF_UP);
         BigDecimal baseExGst = subtotal.divide(GST_DIVISOR, 2, RoundingMode.HALF_UP);
         BigDecimal estimatedGst = subtotal.subtract(baseExGst).setScale(2, RoundingMode.HALF_UP);
         BigDecimal remaining = FREE_SHIPPING_THRESHOLD.subtract(subtotal).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
@@ -422,23 +464,22 @@ public class CartService {
                 FREE_SHIPPING_THRESHOLD,
                 remaining,
                 freeUnlocked,
-                cart.getLastModifiedDate() != null ? cart.getLastModifiedDate() : cart.getCreatedDate()
+                cart.getLastModifiedDate() != null ? cart.getLastModifiedDate() : cart.getCreatedDate(),
+                bulkDiscountTotal
         );
     }
 
     private ShoppingCart getOrCreateActiveCart(String customerId) {
+        Optional<ShoppingCart> existing = cartRepository.findByCustomerIdAndStatus(customerId, ShoppingCartStatus.ACTIVE);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        cartRepository.insertActiveCartIfAbsent(customerId);
         return cartRepository.findByCustomerIdAndStatus(customerId, ShoppingCartStatus.ACTIVE)
-                .orElseGet(() -> {
-                    try {
-                        return cartRepository.saveAndFlush(ShoppingCart.builder()
-                                .customerId(customerId)
-                                .status(ShoppingCartStatus.ACTIVE)
-                                .build());
-                    } catch (DataIntegrityViolationException ex) {
-                        return cartRepository.findByCustomerIdAndStatus(customerId, ShoppingCartStatus.ACTIVE)
-                                .orElseThrow(() -> ex);
-                    }
-                });
+                .orElseGet(() -> cartRepository.saveAndFlush(ShoppingCart.builder()
+                        .customerId(customerId)
+                        .status(ShoppingCartStatus.ACTIVE)
+                        .build()));
     }
 
     private void touchCart(ShoppingCart cart) {

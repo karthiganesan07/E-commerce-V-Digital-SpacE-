@@ -26,7 +26,9 @@ public class OrderLineMapper {
                 orderLine.getProductName(),
                 orderLine.getUnitPrice(),
                 orderLine.getQuantity(),
-                orderLine.getLineTotal()
+                orderLine.getLineTotal(),
+                orderLine.getBulkDiscountAmount() != null ? orderLine.getBulkDiscountAmount() : java.math.BigDecimal.ZERO,
+                orderLine.getAppliedBulkRuleName()
         );
     }
 }

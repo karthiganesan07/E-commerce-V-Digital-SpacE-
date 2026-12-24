@@ -1,6 +1,7 @@
 package in.pandac.ecommerce.kafka;
 
 import in.pandac.ecommerce.config.CorrelationIdFilter;
+import in.pandac.ecommerce.email.BillingAttachmentClient;
 import in.pandac.ecommerce.email.EmailService;
 import in.pandac.ecommerce.kafka.order.OrderConfirmation;
 import in.pandac.ecommerce.kafka.order.OrderStatusEvent;
@@ -33,20 +34,31 @@ public class NotificationsConsumer {
     private final NotificationRepository repository;
     private final EmailService emailService;
     private final CustomerLookupClient customerLookupClient;
+    private final BillingAttachmentClient billingAttachmentClient;
 
     public NotificationsConsumer(NotificationRepository repository, EmailService emailService) {
-        this(repository, emailService, null);
+        this(repository, emailService, null, null);
+    }
+
+    public NotificationsConsumer(
+            NotificationRepository repository,
+            EmailService emailService,
+            CustomerLookupClient customerLookupClient
+    ) {
+        this(repository, emailService, customerLookupClient, null);
     }
 
     @Autowired
     public NotificationsConsumer(
             NotificationRepository repository,
             EmailService emailService,
-            CustomerLookupClient customerLookupClient
+            CustomerLookupClient customerLookupClient,
+            BillingAttachmentClient billingAttachmentClient
     ) {
         this.repository = repository;
         this.emailService = emailService;
         this.customerLookupClient = customerLookupClient;
+        this.billingAttachmentClient = billingAttachmentClient;
     }
 
     @KafkaListener(topics = "payment-topic", groupId = "paymentGroup")
@@ -169,25 +181,56 @@ public class NotificationsConsumer {
                             confirmation.failureReason()
                     );
                 } else if ("SUCCEEDED".equals(status)) {
-                    emailService.sendPaymentSuccessEmail(
-                            customerEmail,
-                            customerName,
-                            confirmation.amount(),
-                            confirmation.orderReference()
-                    );
-                } else if ("REFUNDED".equals(status)) {
-                    if (customerSavedNow) {
-                        emailService.sendRefundSuccessEmail(
+                    var invoiceAttachment = (billingAttachmentClient != null && confirmation.orderId() != null)
+                            ? billingAttachmentClient.fetchInvoicePdf(confirmation.orderId())
+                            : java.util.Optional.<EmailService.EmailAttachment>empty();
+                    if (invoiceAttachment.isPresent()) {
+                        emailService.sendPaymentSuccessEmailWithAttachment(
                                 customerEmail,
                                 customerName,
-                                confirmation.orderId(),
-                                confirmation.orderReference(),
                                 confirmation.amount(),
-                                "REFUNDED",
-                                refundRef,
-                                formattedRefundDate,
-                                confirmation.failureReason()
+                                confirmation.orderReference(),
+                                invoiceAttachment.get()
                         );
+                    } else {
+                        emailService.sendPaymentSuccessEmail(
+                                customerEmail,
+                                customerName,
+                                confirmation.amount(),
+                                confirmation.orderReference()
+                        );
+                    }
+                } else if ("REFUNDED".equals(status)) {
+                    if (customerSavedNow) {
+                        var cnAttachment = (billingAttachmentClient != null && confirmation.orderId() != null)
+                                ? billingAttachmentClient.fetchCreditNotePdf(confirmation.orderId())
+                                : java.util.Optional.<EmailService.EmailAttachment>empty();
+                        if (cnAttachment.isPresent()) {
+                            emailService.sendRefundSuccessEmailWithAttachment(
+                                    customerEmail,
+                                    customerName,
+                                    confirmation.orderId(),
+                                    confirmation.orderReference(),
+                                    confirmation.amount(),
+                                    "REFUNDED",
+                                    refundRef,
+                                    formattedRefundDate,
+                                    confirmation.failureReason(),
+                                    cnAttachment.get()
+                            );
+                        } else {
+                            emailService.sendRefundSuccessEmail(
+                                    customerEmail,
+                                    customerName,
+                                    confirmation.orderId(),
+                                    confirmation.orderReference(),
+                                    confirmation.amount(),
+                                    "REFUNDED",
+                                    refundRef,
+                                    formattedRefundDate,
+                                    confirmation.failureReason()
+                            );
+                        }
                     } else {
                         log.info("Skipping duplicate refund success email orderRef={} refundRef={}",
                                 confirmation.orderReference(), refundRef);

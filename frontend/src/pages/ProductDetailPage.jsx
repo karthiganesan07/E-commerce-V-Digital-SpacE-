@@ -76,6 +76,7 @@ export default function ProductDetailPage() {
   const [product, setProduct] = useState(null)
   const [reviews, setReviews] = useState([])
   const [recs, setRecs] = useState([])
+  const [bulkTiers, setBulkTiers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [qty, setQty] = useState(1)
@@ -133,10 +134,13 @@ export default function ProductDetailPage() {
     setLoading(true)
     setError('')
     try {
-      const [prod, revList, recResp] = await Promise.all([
+      const [prod, revList, recResp, bulkResp] = await Promise.all([
         api.getProductById(id),
         api.getProductReviews(id).catch(() => []),
         api.aiRecommendations(id).catch(() => ({ products: [] })),
+        typeof api.getProductBulkPricing === 'function'
+          ? api.getProductBulkPricing(id).catch(() => [])
+          : Promise.resolve([]),
       ])
       setProduct(prod)
       if (prod?.id && typeof recordProductView === 'function') {
@@ -144,6 +148,7 @@ export default function ProductDetailPage() {
       }
       setReviews(Array.isArray(revList) ? revList : [])
       setRecs(recResp?.products || [])
+      setBulkTiers(Array.isArray(bulkResp) ? bulkResp : [])
     } catch (err) {
       setError(err.message || 'Product not found')
     } finally {
@@ -243,13 +248,17 @@ export default function ProductDetailPage() {
   const maxQty = Math.max(1, Math.floor(Number(product.availableQuantity) || 1))
   const wishlisted = isWishlisted(product.id)
   const compared = typeof isCompared === 'function' ? isCompared(product.id) : false
-  const effectiveUnitPrice = getEffectivePrice(product)
+  const baseCatalogUnit = getEffectivePrice(product)
+  const activeBulkTier = bulkTiers
+    .filter((t) => qty >= Number(t.minQuantity) && (!t.maxQuantity || qty <= Number(t.maxQuantity)))
+    .sort((a, b) => Number(a.unitPrice) - Number(b.unitPrice))[0]
+  const effectiveUnitPrice = activeBulkTier ? Number(activeBulkTier.unitPrice) : baseCatalogUnit
   const totalInclusive = effectiveUnitPrice * qty
   const baseTaxable = totalInclusive / 1.18
   const gstHalf = (totalInclusive - baseTaxable) / 2
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 animate-fade-in">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 animate-fade-in">
       <Link
         to="/products"
         className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -258,9 +267,9 @@ export default function ProductDetailPage() {
         Back to Catalog
       </Link>
 
-      <div className="grid gap-10 lg:grid-cols-12">
+      <div className="grid gap-8 lg:gap-12 lg:grid-cols-12">
         <div className="lg:col-span-6">
-          <div className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-b from-[#F4F5F7] to-[#ECEEF2] p-4 dark:border-slate-800 dark:from-slate-800/80 dark:to-slate-900/80">
+          <div className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-b from-[#F4F5F7] to-[#ECEEF2] p-6 sm:p-8 dark:border-slate-800 dark:from-slate-800/80 dark:to-slate-900/80">
             <img
               src={getProductImage(product)}
               onError={(e) => handleProductImageError(e, product, (p) => getCategoryImage(p.subcategoryName || p.categoryName, p.categoryName))}
@@ -341,7 +350,7 @@ export default function ProductDetailPage() {
           </div>
 
           {/* Interactive GST Tax Invoice Breakdown Preview */}
-          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900/80">
+          <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900/80">
             <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
               <span className="inline-flex items-center gap-1.5">
                 <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
@@ -356,8 +365,50 @@ export default function ProductDetailPage() {
             </div>
           </div>
 
+          {bulkTiers.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+              <div className="flex items-center justify-between font-bold text-emerald-900 dark:text-emerald-200">
+                <span>Volume &amp; Bulk Quantity Pricing</span>
+                {activeBulkTier && (
+                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    {activeBulkTier.ruleName} Applied
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {bulkTiers.map((tier) => {
+                  const active = activeBulkTier?.ruleId === tier.ruleId
+                  return (
+                    <button
+                      key={tier.ruleId}
+                      type="button"
+                      onClick={() => setQty(Math.min(maxQty, Number(tier.minQuantity)))}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                        active
+                          ? 'border-emerald-600 bg-white shadow-xs dark:border-emerald-500 dark:bg-slate-900'
+                          : 'border-emerald-200/70 bg-white/70 hover:border-emerald-400 dark:border-emerald-900 dark:bg-slate-900/60'
+                      }`}
+                    >
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">
+                          {tier.minQuantity}{tier.maxQuantity ? `–${tier.maxQuantity}` : '+'} units
+                        </strong>
+                        <span className="ml-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                          Save {tier.discountPercent}%
+                        </span>
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatCurrency(tier.unitPrice)}/ea
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Live Stock Urgency Bar + Volume Quote Quick Tiers */}
-          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-xs dark:border-slate-800 dark:bg-slate-900/60">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-700 dark:text-slate-200">
                 Live Stock Meter
@@ -419,7 +470,7 @@ export default function ProductDetailPage() {
               </div>
               <dl className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {parseSpecifications(product.specifications).map(([specKey, specVal]) => (
-                  <div key={specKey} className="grid grid-cols-1 gap-0.5 sm:grid-cols-3 sm:gap-2 px-4 py-2 text-xs">
+                  <div key={specKey} className="grid grid-cols-1 gap-1 sm:grid-cols-3 sm:gap-3 px-4 py-2.5 text-xs">
                     <dt className="font-semibold text-slate-500 dark:text-slate-400">{specKey}</dt>
                     <dd className="sm:col-span-2 font-medium text-slate-900 dark:text-slate-100 break-words">{specVal}</dd>
                   </div>
@@ -520,7 +571,7 @@ export default function ProductDetailPage() {
             )}
           </div>
 
-          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900/70">
             <form onSubmit={handleCheckPincode} className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <MapPin className="h-4 w-4 text-blue-600 dark:text-blue-400" />

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <title>Back in Stock &mdash; V DigitaL SpacE</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px 0;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 28px;
+            background-color: #ffffff;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+        h1 {
+            color: #0f172a;
+            font-size: 22px;
+            margin-top: 0;
+        }
+        p {
+            color: #334155;
+        }
+        .card {
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 16px;
+            margin: 16px 0;
+        }
+        .button {
+            display: inline-block;
+            margin-top: 12px;
+            padding: 12px 24px;
+            text-align: center;
+            text-decoration: none;
+            color: #ffffff !important;
+            background-color: #2563eb;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .footer {
+            margin-top: 24px;
+            padding-top: 12px;
+            border-top: 1px solid #e2e8f0;
+            text-align: center;
+            font-size: 12px;
+            color: #64748b;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+    <h1>V DigitaL SpacE &mdash; Item Back in Stock</h1>
+    <p>Good news!</p>
+    <p>The product you subscribed to restock notifications for is now available again on V DigitaL SpacE:</p>
+    <div class="card">
+        <p style="margin: 0 0 6px 0;"><strong th:text="${productName}">Product</strong></p>
+        <p style="margin: 0 0 4px 0;">SKU: <span th:text="${productSku}">SKU</span></p>
+        <p style="margin: 0 0 4px 0;">Price: <strong th:text="'INR ' + ${unitPrice}">INR 0.00</strong></p>
+        <p style="margin: 0;">Available Units: <span th:text="${newQuantity}">1</span></p>
+    </div>
+    <p><a class="button" th:href="${productUrl}">View Product</a></p>
+    <div class="footer">
+        <p>V DigitaL SpacE &bull; Automated Restock Notification</p>
+    </div>
+</div>
+</body>
+
+</html>
